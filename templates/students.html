@@ -77,6 +77,10 @@
         <option value="High" {% if selected_tier == "High" %}selected{% endif %}>High Risk</option>
     </select>
 
+    {% if selected_class != "all" or selected_year != "all" or selected_subject != "all" or selected_tier != "" or search_query %}
+    <a href="/students" class="filter-pill" style="color:var(--ink-muted); border-style:dashed; text-decoration:none; display:flex; align-items:center;">Clear filters ✕</a>
+    {% endif %}
+
     <div style="flex:1; min-width:200px; position:relative;">
         <img src="{{ url_for('static', filename='icons/search-icon.svg') }}" width="14" style="position:absolute; left:16px; top:50%; transform:translateY(-50%);">
         <input type="text" name="search" value="{{ search_query }}" placeholder="Search by student ID..." class="filter-pill" style="width:100%; padding-left:38px;">

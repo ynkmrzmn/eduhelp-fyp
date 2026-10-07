@@ -32,6 +32,15 @@
         Risk Status: {{ student.risk_tier }} Risk ({{ "%.0f"|format(student.risk_probability * 100) }}% probability)
     </div>
 
+    <div style="background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 20px; margin-bottom:20px;">
+        <p style="font-size:13px; font-weight:600; margin:0 0 10px; color:var(--ink);">Why this prediction?</p>
+        <ul style="margin:0; padding-left:18px; font-size:13px; color:var(--ink-muted); line-height:1.7;">
+            {% for reason in risk_explanation %}
+            <li>{{ reason }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+
     {% if progress|length > 1 %}
     <div style="background:var(--card); border:1px solid var(--line); border-radius:16px; padding:25px; margin-bottom:20px;">
         <h3 style="font-family:var(--serif); margin-top:0; font-size:18px; font-weight:600;">Progress Across Semesters</h3>
@@ -76,10 +85,21 @@
     <div class="data-card-grid">
         <div class="data-card">
             <div>
-                <div class="data-card-label">Study Time (1=low, 4=high)</div>
-                <div class="data-card-value">{{ student.activities }}</div>
+                <div class="data-card-label">Sex</div>
+                <div class="data-card-value">{{ student.sex }}</div>
             </div>
-            <div class="data-card-icon"><img src="{{ url_for('static', filename='icons/studytime-icon.svg') }}" width="22"></div>
+        </div>
+        <div class="data-card">
+            <div>
+                <div class="data-card-label">Age</div>
+                <div class="data-card-value">{{ student.age }}</div>
+            </div>
+        </div>
+        <div class="data-card">
+            <div>
+                <div class="data-card-label">Address</div>
+                <div class="data-card-value">{{ "Urban" if student.address == "U" else "Rural" }}</div>
+            </div>
         </div>
         <div class="data-card">
             <div>
@@ -97,56 +117,55 @@
         </div>
         <div class="data-card">
             <div>
+                <div class="data-card-label">Quiz Score</div>
+                <div class="data-card-value">{{ student.quiz }}</div>
+            </div>
+        </div>
+        <div class="data-card">
+            <div>
                 <div class="data-card-label">Activities</div>
-                <div class="data-card-value">{{ "Yes" if student.schoolsup == 1 else "No" }}</div>
+                <div class="data-card-value">{{ "Yes" if student.activities == 1 else "No" }}</div>
             </div>
             <div class="data-card-icon"><img src="{{ url_for('static', filename='icons/schoolsupport-icon.svg') }}" width="22"></div>
         </div>
         <div class="data-card">
             <div>
-                <div class="data-card-label">Family Support</div>
-                <div class="data-card-value">{{ "Yes" if student.famsup == 1 else "No" }}</div>
+                <div class="data-card-label">Health (1-5)</div>
+                <div class="data-card-value">{{ student.health }}</div>
             </div>
-            <div class="data-card-icon"><img src="{{ url_for('static', filename='icons/familysupport-icon.svg') }}" width="22"></div>
         </div>
         <div class="data-card">
             <div>
-                <div class="data-card-label">Internet Access</div>
-                <div class="data-card-value">{{ "Yes" if student.internet == 1 else "No" }}</div>
-            </div>
-            <div class="data-card-icon"><img src="{{ url_for('static', filename='icons/internet-icon.svg') }}" width="22"></div>
-        </div>
-        <div class="data-card">
-            <div>
-                <div class="data-card-label">Wants Higher Education</div>
-                <div class="data-card-value">{{ "Yes" if student.higher == 1 else "No" }}</div>
-            </div>
-            <div class="data-card-icon"><img src="{{ url_for('static', filename='icons/highedu-icon.svg') }}" width="22"></div>
-        </div>
-        <div class="data-card">
-            <div>
-                <div class="data-card-label">Mother's Education (0-4)</div>
-                <div class="data-card-value">{{ student.Medu }}</div>
+                <div class="data-card-label">Mother's Job</div>
+                <div class="data-card-value" style="font-size:16px;">{{ student.Mjob }}</div>
             </div>
             <div class="data-card-icon"><img src="{{ url_for('static', filename='icons/mother-icon.svg') }}" width="20"></div>
         </div>
         <div class="data-card">
             <div>
-                <div class="data-card-label">Father's Education (0-4)</div>
-                <div class="data-card-value">{{ student.Fedu }}</div>
+                <div class="data-card-label">Father's Job</div>
+                <div class="data-card-value" style="font-size:16px;">{{ student.Fjob }}</div>
             </div>
             <div class="data-card-icon"><img src="{{ url_for('static', filename='icons/father-icon.svg') }}" width="17"></div>
         </div>
+        <div class="data-card">
+            <div>
+                <div class="data-card-label">Guardian</div>
+                <div class="data-card-value" style="font-size:16px;">{{ student.guardian }}</div>
+            </div>
+        </div>
     </div>
 <div style="margin-top:28px; padding-top:20px; border-top:1px solid var(--line);">
+{% if not is_admin %}
 <button type="button" onclick="document.getElementById('editStudentForm').style.display = document.getElementById('editStudentForm').style.display === 'none' ? 'block' : 'none';" style="background:var(--card); color:var(--ink); border:1px solid var(--line); padding:10px 20px; border-radius:8px; font-weight:600; cursor:pointer;">
     Edit Record
 </button>
+{% endif %}
 <a href="/student/{{ class_name }}/{{ student.student_id }}/export-pdf" style="display:inline-block; background:var(--blue); color:white; text-decoration:none; padding:10px 20px; border-radius:8px; font-weight:600; margin-left:10px;">
     Export PDF Report
 </a>
 
-    <div id="editStudentForm" style="display:none; margin-top:16px; max-width:420px;">
+     <div id="editStudentForm" style="display:none; margin-top:16px; max-width:420px;">
         <form method="POST" action="/student/{{ class_name }}/{{ student.student_id }}/edit">
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:14px;">
                 <div>
@@ -155,14 +174,7 @@
                 </div>
                 <div>
                     <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Failures</label>
-                    <input type="number" name="failures" value="{{ student.failures }}" min="0" max="10" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
-                </div>
-                <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Study Time (1-4)</label>
-                    <select name="activities" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
-    <option value="yes" {% if student.activities == 1 %}selected{% endif %}>Yes</option>
-    <option value="no" {% if student.activities == 0 %}selected{% endif %}>No</option>
-                    </select>
+                    <input type="number" name="failures" value="{{ student.failures }}" min="0" max="10" style="width:100%; height:40px;padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                 </div>
                 <div>
                     <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Quiz Score (0-20)</label>
@@ -170,17 +182,14 @@
                 </div>
                 <div>
                     <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Activities</label>
-                    <select name="schoolsup" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
-                        <option value="yes" {% if student.schoolsup == 1 %}selected{% endif %}>Yes</option>
-                        <option value="no" {% if student.schoolsup == 0 %}selected{% endif %}>No</option>
+                    <select name="activities" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                        <option value="yes" {% if student.activities == 1 %}selected{% endif %}>Yes</option>
+                        <option value="no" {% if student.activities == 0 %}selected{% endif %}>No</option>
                     </select>
                 </div>
                 <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Family Support</label>
-                    <select name="famsup" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
-                        <option value="yes" {% if student.famsup == 1 %}selected{% endif %}>Yes</option>
-                        <option value="no" {% if student.famsup == 0 %}selected{% endif %}>No</option>
-                    </select>
+                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Health (1-5)</label>
+                    <input type="number" name="health" value="{{ student.health }}" min="1" max="5" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                 </div>
             </div>
             <p style="font-size:12px; color:var(--ink-muted); margin-bottom:14px;">Changing these values will recalculate this student's risk prediction, and the class's overall risk counts if the risk tier changes.</p>

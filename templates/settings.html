@@ -45,10 +45,10 @@
 <button type="button" onclick="document.getElementById('editNameModal').style.display='flex'" style="background:var(--blue-tint); border:none; color:var(--blue); font-size:12px; font-weight:600; cursor:pointer; padding:4px 10px; border-radius:6px;">Edit</button>
                     </div>
                     <div><strong>Email:</strong> {{ session.get('user_email', '') }}</div>
+                    <div><strong>Role:</strong> {{ 'Admin' if is_admin else 'Lecturer' }}</div>
                 </div>
             </div>
         </div>
-
         <div id="model" class="settings-section">
             <div class="settings-card">
                 <h2>Prediction Model</h2>

@@ -33,7 +33,7 @@ def clean_database():
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("SET FOREIGN_KEY_CHECKS = 0")
-    for table in ["students", "classes", "notifications", "security_events", "users"]:
+    for table in ["students", "classes", "notifications", "security_events", "students_master", "users"]:
         cursor.execute(f"DELETE FROM {table}")
     cursor.execute("SET FOREIGN_KEY_CHECKS = 1")
     conn.commit()
@@ -76,3 +76,44 @@ def logged_in_client(client, test_user):
         follow_redirects=True,
     )
     return client
+
+@pytest.fixture
+def admin_user(app):
+    """Creates one verified ADMIN account directly in the DB."""
+    from werkzeug.security import generate_password_hash
+    from app import seed_default_subjects
+
+    email = "testadmin@example.com"
+    password = "AdminPass123!"
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "INSERT INTO users (name, email, password_hash, is_verified, has_logged_in_before, role) "
+        "VALUES (%s, %s, %s, 1, 1, 'admin')",
+        ("Test Admin", email, generate_password_hash(password)),
+    )
+    conn.commit()
+    user_id = cursor.lastrowid
+    cursor.close()
+    conn.close()
+    seed_default_subjects(user_id)
+    return {"id": user_id, "email": email, "password": password}
+
+
+@pytest.fixture
+def seed_students_master(test_user):
+    """Seeds students_master with 10 students registered under class_name 'Test Class',
+    so lecturer uploads referencing these IDs for that class will succeed."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    for sid in range(1, 11):
+        cursor.execute(
+            """INSERT INTO students_master
+               (student_id, class_name, sex, age, address, Pstatus, Mjob, Fjob, guardian,
+                failures, activities, health, student_email, advisor_email, uploaded_by)
+               VALUES (%s, 'Test Class', 'F', 16, 'U', 'T', 'other', 'other', 'mother', 0, 'yes', 4, %s, %s, %s)""",
+            (sid, f"student{sid}@example.com", "advisor@example.com", test_user["id"]),
+        )
+    conn.commit()
+    cursor.close()
+    conn.close()

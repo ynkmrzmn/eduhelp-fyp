@@ -382,8 +382,7 @@ def send_email_async(to_address, subject, html_body):
 
 
 def is_admin():
-    admin_email = (os.getenv("ADMIN_EMAIL") or "").strip().lower()
-    return bool(admin_email) and session.get("user_email", "").lower() == admin_email
+    return session.get("user_role") == "admin"
 
 
 def log_event(event, success=True, user_id=None, email=None, detail=None):
@@ -511,6 +510,120 @@ def inject_globals():
 
 print("Model loaded. Expecting", len(feature_cols), "features.")
 
+ADMIN_REQUIRED_COLUMNS = [
+    "class name", "student id", "sex", "age", "address", "Pstatus",
+    "Mjob", "Fjob", "guardian", "failures", "activities", "health",
+    "student_email", "advisor_email",
+]
+
+
+@app.route("/admin/upload-master", methods=["POST"])
+def admin_upload_master():
+    if not is_admin():
+        abort(404)
+
+    class_name = re.sub(r"[/\\?#%]", "-", " ".join(request.form.get("class_name", "").split()))[:100]
+    if not class_name:
+        flash("Please enter a class name.")
+        return redirect(url_for("import_page"))
+
+    uploaded_file = request.files.get("master_file")
+    if uploaded_file is None or uploaded_file.filename == "":
+        flash("No file was uploaded.")
+        return redirect(url_for("import_page"))
+
+    filename = uploaded_file.filename.lower()
+    if not filename.endswith(".xlsx"):
+        flash("Invalid file type. Please upload an Excel (.xlsx) file.")
+        return redirect(url_for("import_page"))
+
+    header = uploaded_file.stream.read(4)
+    uploaded_file.stream.seek(0)
+    if header != b"PK\x03\x04":
+        flash("Invalid file. This is not a real Excel (.xlsx) workbook.")
+        return redirect(url_for("import_page"))
+
+    try:
+        df = pd.read_excel(uploaded_file, engine="openpyxl")
+    except Exception as e:
+        print(f"Admin master upload read error: {e}")
+        flash("The uploaded file could not be read. Please check that it is a valid Excel file.")
+        return redirect(url_for("import_page"))
+
+    if df.empty:
+        flash("The uploaded file is empty.")
+        return redirect(url_for("import_page"))
+
+    missing_cols = [col for col in ADMIN_REQUIRED_COLUMNS if col not in df.columns and col != "class name"]
+    if missing_cols:
+        flash(f"Invalid dataset. The following required columns are missing: {', '.join(missing_cols)}")
+        return redirect(url_for("import_page"))
+
+    ids = pd.to_numeric(df["student id"], errors="coerce")
+    if ids.isna().any() or (ids % 1 != 0).any():
+        flash("Invalid dataset. Every student id must be a whole number.")
+        return redirect(url_for("import_page"))
+    if ids.duplicated().any():
+        flash("Invalid dataset. Student ids must be unique within this file.")
+        return redirect(url_for("import_page"))
+
+    email_ok = df["student_email"].astype(str).str.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    advisor_ok = df["advisor_email"].astype(str).str.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    if not email_ok.all() or not advisor_ok.all():
+        flash("Invalid dataset. One or more email addresses are not valid.")
+        return redirect(url_for("import_page"))
+
+    teacher_id = session["user_id"]
+    inserted, updated = 0, 0
+
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        for _, row in df.iterrows():
+            sid = int(row["student id"])
+            cursor.execute(
+                "SELECT id FROM students_master WHERE student_id = %s AND class_name = %s",
+                (sid, class_name),
+            )
+            exists = cursor.fetchone()
+
+            params = (
+                str(row["sex"]), int(row["age"]), str(row["address"]), str(row["Pstatus"]),
+                str(row["Mjob"]), str(row["Fjob"]), str(row["guardian"]),
+                int(row["failures"]), str(row["activities"]), int(row["health"]),
+                str(row["student_email"]), str(row["advisor_email"]), teacher_id, sid, class_name,
+            )
+
+            if exists:
+                cursor.execute(
+                    """UPDATE students_master SET sex=%s, age=%s, address=%s, Pstatus=%s,
+                       Mjob=%s, Fjob=%s, guardian=%s, failures=%s, activities=%s, health=%s,
+                       student_email=%s, advisor_email=%s, uploaded_by=%s
+                       WHERE student_id = %s AND class_name = %s""",
+                    params,
+                )
+                updated += 1
+            else:
+                cursor.execute(
+                    """INSERT INTO students_master
+                       (sex, age, address, Pstatus, Mjob, Fjob, guardian, failures, activities,
+                        health, student_email, advisor_email, uploaded_by, student_id, class_name)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                    params,
+                )
+                inserted += 1
+        conn.commit()
+        cursor.close()
+        conn.close()
+    except Exception as e:
+        print(f"Admin master upload save error: {e}")
+        flash("There was a problem saving the master data. Please try again.")
+        return redirect(url_for("import_page"))
+
+    log_event("master_data_uploaded", detail=f"{class_name}: {inserted} new, {updated} updated")
+    flash(f"Master database for '{class_name}' updated: {inserted} new student(s), {updated} updated.", "success")
+    return redirect(url_for("import_page"))
+
 def _resolve_filter_source(classes_store, selected_class, selected_subject, class_names):
     """Determine which classes belong to the current filter view (year/semester/overall),
     then narrow further by subject if one is selected. Returns None for a specific-class view."""
@@ -577,7 +690,7 @@ def _build_aggregate_dashboard_data(source, classes_store, selected_class):
         })
 
     classes_by_semester = get_classes_by_semester(classes_store)
-    latest_dfs_with_names = [(c["class_name"], get_class_dataframe(c["id"])) for c in latest_rows]
+    latest_dfs_with_names = [(c["class_name"], get_class_risk_probabilities(c["id"])) for c in latest_rows]
     latest_dfs_with_names = [(n, d) for n, d in latest_dfs_with_names if len(d)]
     probability_distribution = get_probability_distribution(latest_dfs_with_names)
 
@@ -683,8 +796,19 @@ def build_dashboard_context():
     """Assembles every value the Dashboard/Overview templates need, for whichever
     filter view the teacher currently has selected (Overall/Year/Semester/Subject,
     or a specific class+semester drill-down)."""
-    teacher_id = session["user_id"]
-    classes_store = get_teacher_classes(teacher_id)
+    # Admins can view any lecturer's dashboard by passing ?teacher_id=X in the URL
+    # (used from the Admin Overview page). Regular lecturers always see their own data.
+    print(f"DEBUG: is_admin()={is_admin()}, session role={session.get('user_role')}, args teacher_id={request.args.get('teacher_id')}")
+    if is_admin() and request.args.get("teacher_id"):
+        teacher_id = int(request.args.get("teacher_id"))
+        classes_store = get_teacher_classes(teacher_id)
+    elif is_admin():
+        teacher_id = None
+        classes_store = get_all_classes_admin()
+    else:
+        teacher_id = session["user_id"]
+        classes_store = get_teacher_classes(teacher_id)
+    print(f"DEBUG: classes_store has {len(classes_store)} classes")
 
     selected_class = request.args.get("class", "overall")
     selected_subject = request.args.get("subject", "")
@@ -717,17 +841,30 @@ def build_dashboard_context():
         "high_cutoff_display": round(RISK_THRESHOLD * 100),
         "available_subjects": get_available_subjects(classes_store),
         "has_active_filter": bool(selected_subject) or selected_class not in ("overall",),
+        "viewing_teacher_id": teacher_id if is_admin() else None,
         **view_data,
     }
 
 
 @app.route("/")
 def home():
+    if is_admin():
+        ctx = build_dashboard_context()
+        if ctx is None:
+            ctx = build_dashboard_context()
+
+        all_classes = get_all_classes_admin()
+        submitted_class_names = set(info["class_name"] for info in all_classes.values())
+
+        master_classes = get_all_master_classes()
+        pending_classes = [mc for mc in master_classes if mc["class_name"] not in submitted_class_names]
+
+        return render_template("admin_overview.html", pending_classes=pending_classes, **ctx)
+
     ctx = build_dashboard_context()
     if ctx is None:
         return redirect(url_for("home"))
     return render_template("index.html", **ctx)
-
 
 @app.route("/dashboard")
 def dashboard_page():
@@ -736,6 +873,33 @@ def dashboard_page():
         flash("That class could not be found.")
         return redirect(url_for("dashboard_page"))
     return render_template("dashboard.html", **ctx)
+
+@app.route("/admin/delete-master-class", methods=["POST"])
+def delete_master_class():
+    if not is_admin():
+        abort(404)
+
+    class_name = request.form.get("class_name", "").strip()
+    if not class_name:
+        flash("No class specified.")
+        return redirect(url_for("students_page"))
+
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM students_master WHERE class_name = %s", (class_name,))
+        deleted_count = cursor.rowcount
+        conn.commit()
+        cursor.close()
+        conn.close()
+    except Exception as e:
+        print(f"Delete master class error: {e}")
+        flash("There was a problem deleting this class data. Please try again.")
+        return redirect(url_for("students_page"))
+
+    log_event("master_class_deleted", detail=f"{class_name}: {deleted_count} student(s) removed")
+    flash(f"'{class_name}' removed from the master database ({deleted_count} student record(s) deleted).", "success")
+    return redirect(url_for("students_page"))
 
 @app.route("/dashboard/scatter-data")
 def dashboard_scatter_data():
@@ -776,6 +940,15 @@ REQUIRED_COLUMNS = [
     "failures", "activities", "health", "absences",
     "quiz", "test1", "test2", "student_email", "advisor_email",
 ]
+
+# What a LECTURER actually submits per upload — just the ID and the two
+# assessments they own (absences, quiz, test1, test2). Everything else
+# (sex, age, address, Pstatus, Mjob, Fjob, guardian, failures, activities,
+# health, student_email, advisor_email) comes from students_master, maintained by Admin.
+LECTURER_REQUIRED_COLUMNS = ["student id", "absences", "quiz", "test1", "test2"]
+
+MASTER_FIELDS = ["sex", "age", "address", "Pstatus", "Mjob", "Fjob", "guardian",
+                  "failures", "activities", "health", "student_email", "advisor_email"]
 
 def preprocess_dataframe(df):
     # Remove exact duplicate rows
@@ -1316,7 +1489,6 @@ def get_semester_tabs(class_name, classes_store):
 
 def get_unique_class_names(classes_store):
     return sorted(set(info["class_name"] for info in classes_store.values()))
-
 def get_classes_by_semester(classes_store):
     """Group all uploaded classes by semester, so each semester shows which classes
     (and how many) were taught then — since a teacher's classes can differ each semester."""
@@ -1329,6 +1501,8 @@ def get_classes_by_semester(classes_store):
             "total_students": info["total_students"],
             "high_count": info["high_count"],
             "at_risk_percentage": info["at_risk_percentage"],
+            "teacher_id": info.get("teacher_id"),
+            "teacher_name": info.get("teacher_name"),
         })
 
     result = []
@@ -1368,6 +1542,8 @@ def validate_categorical_values(df):
 
 @app.route("/import")
 def import_page():
+    if is_admin():
+        return render_template("import.html")
     return render_template("import.html", subject_options=get_teacher_subjects(session["user_id"]))
 
 @app.route("/subjects/add", methods=["POST"])
@@ -1399,8 +1575,125 @@ def add_subject():
     flash(f"'{name}' has been added to your subject list.", "success")
     return redirect(url_for("import_page"))
 
+def get_all_classes_admin():
+    """All classes across ALL teachers, for the admin's aggregate Dashboard view."""
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        """SELECT c.*, u.name AS teacher_name
+           FROM classes c
+           JOIN users u ON c.teacher_id = u.id"""
+    )
+    class_rows = cursor.fetchall()
+
+    result = {}
+    for row in class_rows:
+        class_key = f"{row['class_name']} ({row['semester']})"
+        result[class_key] = {
+            "id": row["id"],
+            "class_name": row["class_name"],
+            "subject": row["subject"],
+            "semester": row["semester"],
+            "created_at": row["created_at"],
+            "total_students": row["total_students"],
+            "at_risk_count": row["at_risk_count"],
+            "not_at_risk_count": row["not_at_risk_count"],
+            "at_risk_percentage": row["at_risk_percentage"],
+            "low_count": row["low_count"],
+            "medium_count": row["medium_count"],
+            "high_count": row["high_count"],
+            "teacher_name": row["teacher_name"],
+            "data": None,
+        }
+    cursor.close()
+    conn.close()
+    return result
+
 @app.route("/students")
 def students_page():
+    if is_admin():
+        selected_class = request.args.get("class", "all")
+        selected_year = request.args.get("year", "all")
+        selected_tier = request.args.get("tier", "")
+        selected_subject = request.args.get("subject", "all")
+        search_query = request.args.get("search", "").strip()
+
+        def to_int(value, default, low, high):
+            try:
+                return max(low, min(int(value), high))
+            except (TypeError, ValueError):
+                return default
+
+        page = to_int(request.args.get("page"), 1, 1, 100000)
+        per_page = to_int(request.args.get("per_page"), 25, 1, 100)
+
+        all_rows = get_all_students_for_admin(None if selected_class == "all" else selected_class)
+
+        for row in all_rows:
+            row["sex"] = "M" if row["sex"] == "1" else "F"
+            row["has_marks"] = row["risk_tier"] is not None
+            row["risk_tier"] = row["risk_tier"] or "Pending"
+            row["risk_probability"] = row["risk_probability"] if row["risk_probability"] is not None else 0
+            row["absences"] = int(row["absences"]) if row["absences"] is not None else None
+            row["quiz"] = row["quiz"] if row["quiz"] is not None else None
+            row["subject"] = row["subject"] or "—"
+            row["semester"] = row["semester"] or "—"
+            row["class_key"] = f"{row['class_name']} ({row['semester']})" if row["semester"] != "—" else row["class_name"]
+
+        all_class_names = sorted(set(r["class_name"] for r in all_rows))
+        available_years = sorted(set(r["semester"].split()[-1] for r in all_rows if r["semester"] != "—"), reverse=True)
+        available_subjects_admin = sorted(set(r["subject"] for r in all_rows if r["subject"] != "—"))
+
+        if selected_year != "all":
+            all_rows = [r for r in all_rows if r["semester"].split()[-1] == selected_year]
+        if selected_subject != "all":
+            all_rows = [r for r in all_rows if r["subject"] == selected_subject]
+        if selected_tier:
+            if selected_tier == "medium-high":
+                all_rows = [r for r in all_rows if r["risk_tier"] in ("Medium", "High")]
+            else:
+                all_rows = [r for r in all_rows if r["risk_tier"] == selected_tier]
+        if search_query:
+            all_rows = [r for r in all_rows if search_query in str(r["student_id"])]
+
+        with_marks = [r for r in all_rows if r["has_marks"]]
+        total_count = len(all_rows)
+        at_risk_count = sum(1 for r in with_marks if r["risk_tier"] == "High")
+        low_risk_count = sum(1 for r in with_marks if r["risk_tier"] == "Low")
+        at_risk_percentage = round((at_risk_count / total_count) * 100, 1) if total_count > 0 else 0
+        low_risk_percentage = round((low_risk_count / total_count) * 100, 1) if total_count > 0 else 0
+        avg_risk_probability = round(sum(r["risk_probability"] for r in with_marks) / len(with_marks) * 100, 1) if with_marks else 0
+
+        total_pages = max(1, (total_count + per_page - 1) // per_page)
+        page = max(1, min(page, total_pages))
+        start_idx = (page - 1) * per_page
+        end_idx = start_idx + per_page
+        paginated_rows = all_rows[start_idx:end_idx]
+
+        return render_template(
+            "students_admin.html",
+            students=paginated_rows,
+            class_names=all_class_names,
+            selected_class=selected_class,
+            available_years=available_years,
+            selected_year=selected_year,
+            available_subjects=available_subjects_admin,
+            selected_subject=selected_subject,
+            selected_tier=selected_tier,
+            search_query=search_query,
+            total_count=total_count,
+            at_risk_count=at_risk_count,
+            at_risk_percentage=at_risk_percentage,
+            low_risk_count=low_risk_count,
+            low_risk_percentage=low_risk_percentage,
+            avg_risk_probability=avg_risk_probability,
+            page=page,
+            per_page=per_page,
+            total_pages=total_pages,
+            start_idx=start_idx + 1 if total_count > 0 else 0,
+            end_idx=min(end_idx, total_count),
+        )
+
     teacher_id = session["user_id"]
     classes_store = get_teacher_classes(teacher_id)
 
@@ -1513,11 +1806,18 @@ def students_page():
 
 @app.route("/download-template")
 def download_template():
-    template_columns = REQUIRED_COLUMNS
+    if is_admin():
+        template_columns = ["student id"] + MASTER_FIELDS
+        output_path = "master_data_template.xlsx"
+        download_name = "EduHelp_Master_Data_Template.xlsx"
+    else:
+        template_columns = LECTURER_REQUIRED_COLUMNS
+        output_path = "student_data_template.xlsx"
+        download_name = "EduHelp_Student_Data_Template.xlsx"
+
     template_df = pd.DataFrame(columns=template_columns)
-    output_path = "student_data_template.xlsx"
     template_df.to_excel(output_path, index=False, engine="openpyxl")
-    return send_file(output_path, as_attachment=True, download_name="EduHelp_Student_Data_Template.xlsx")
+    return send_file(output_path, as_attachment=True, download_name=download_name)
 
 @app.route("/dashboard/export-csv/<int:class_id>")
 def export_class_csv(class_id):
@@ -1660,8 +1960,6 @@ def upload():
 
     teacher_subjects = get_teacher_subjects(session["user_id"])
     if subject not in teacher_subjects:
-        # New subject typed directly into the upload form — save it to the teacher's
-        # list automatically, so it's available for next time too.
         try:
             conn = get_db_connection()
             cursor = conn.cursor()
@@ -1675,7 +1973,7 @@ def upload():
             log_event("subject_added", detail=subject)
         except Exception as e:
             print(f"Inline subject add error: {e}")
-    
+
     if not request.form.get("consent"):
         flash("Please confirm you are authorised to upload this student data.")
         return redirect(url_for("import_page"))
@@ -1690,7 +1988,7 @@ def upload():
         return redirect(url_for("import_page"))
 
     semester = f"{semester_month} {semester_year}"
-    
+
     if uploaded_file is None or uploaded_file.filename == "":
         flash("No file was uploaded.")
         return redirect(url_for("import_page"))
@@ -1717,7 +2015,7 @@ def upload():
         flash("The uploaded CSV file is empty. Please upload a file containing student records.")
         return redirect(url_for("import_page"))
 
-    missing_cols = [col for col in REQUIRED_COLUMNS if col not in df.columns]
+    missing_cols = [col for col in LECTURER_REQUIRED_COLUMNS if col not in df.columns]
     if missing_cols:
         flash(f"Invalid dataset. The following required columns are missing: {', '.join(missing_cols)}")
         return redirect(url_for("import_page"))
@@ -1728,32 +2026,13 @@ def upload():
 
     validation_errors = []
 
-    category_warnings = validate_categorical_values(df)
-    if category_warnings:
-        validation_errors.append(" | ".join(category_warnings))
-
-    email_ok = df["student_email"].astype(str).str.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-    if not email_ok.all():
-        bad_rows = (df.index[~email_ok] + 2).tolist()
-        row_list = ", ".join(str(r) for r in bad_rows[:10])
-        more_note = f" (+{len(bad_rows) - 10} more)" if len(bad_rows) > 10 else ""
-        validation_errors.append(f"{len(bad_rows)} row(s) have an invalid student email address. Affected rows: {row_list}{more_note}.")
-
-    advisor_ok = df["advisor_email"].astype(str).str.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-    if not advisor_ok.all():
-        bad_rows = (df.index[~advisor_ok] + 2).tolist()
-        row_list = ", ".join(str(r) for r in bad_rows[:10])
-        more_note = f" (+{len(bad_rows) - 10} more)" if len(bad_rows) > 10 else ""
-        validation_errors.append(f"{len(bad_rows)} row(s) have an invalid advisor email address. Affected rows: {row_list}{more_note}.")
-
     ids = pd.to_numeric(df["student id"], errors="coerce")
     if ids.isna().any() or (ids % 1 != 0).any():
         validation_errors.append("Every student id must be a whole number.")
     elif ids.duplicated().any():
         validation_errors.append("Student ids must be unique within a class.")
 
-    numeric_cols = ["age", "failures", "health", "absences", "quiz", "test1", "test2"]
-
+    numeric_cols = ["absences", "quiz", "test1", "test2"]
     bad_numeric_details = []
     for c in numeric_cols:
         bad_mask = pd.to_numeric(df[c], errors="coerce").isna()
@@ -1771,6 +2050,62 @@ def upload():
 
     df[numeric_cols] = df[numeric_cols].apply(pd.to_numeric)
     df["student id"] = ids.astype(int)
+    df = df.rename(columns={"student id": "student_id"})
+
+    # Look up each student in the Admin-maintained master database.
+    # A lecturer cannot upload data for a student the admin hasn't registered yet.
+    student_ids = df["student_id"].tolist()
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    format_strings = ",".join(["%s"] * len(student_ids))
+    cursor.execute(
+        f"SELECT * FROM students_master WHERE class_name = %s AND student_id IN ({format_strings})",
+        tuple([class_name] + student_ids),
+    )
+    master_rows = {row["student_id"]: row for row in cursor.fetchall()}
+    cursor.close()
+    conn.close()
+
+    missing_ids = [sid for sid in student_ids if sid not in master_rows]
+    if missing_ids:
+        shown = ", ".join(str(i) for i in missing_ids[:10])
+        more_note = f" (+{len(missing_ids) - 10} more)" if len(missing_ids) > 10 else ""
+        flash(
+            f"Student ID(s) not found in the master database: {shown}{more_note}. "
+            f"Please confirm with the Admin that these students have been registered before uploading."
+        )
+        return redirect(url_for("import_page"))
+
+    # Merge: admin-held demographic/background fields + this lecturer's absences/quiz/test1/test2
+    merged_rows = []
+    for _, row in df.iterrows():
+        master = master_rows[row["student_id"]]
+        merged = {
+            "student_id": row["student_id"],
+            "absences": row["absences"],
+            "quiz": row["quiz"],
+            "test1": row["test1"],
+            "test2": row["test2"],
+            "sex": master["sex"],
+            "age": master["age"],
+            "address": master["address"],
+            "Pstatus": master["Pstatus"],
+            "Mjob": master["Mjob"],
+            "Fjob": master["Fjob"],
+            "guardian": master["guardian"],
+            "failures": master["failures"],
+            "activities": master["activities"],
+            "health": master["health"],
+            "student_email": master["student_email"],
+            "advisor_email": master["advisor_email"],
+        }
+        merged_rows.append(merged)
+    df = pd.DataFrame(merged_rows)
+
+    # Preserve the original text values for Mjob/Fjob/guardian before one-hot encoding
+    # consumes them — needed for human-readable display on Student Detail, since the
+    # model only needs the encoded dummy columns.
+    raw_categorical = df[["student_id", "Mjob", "Fjob", "guardian"]].copy()
 
     confirm_replace = request.form.get("confirm_replace") == "1"
 
@@ -1781,8 +2116,6 @@ def upload():
     if existing and not confirm_replace:
         flash(f"{class_name} ({semester}, {subject}) has already been uploaded. Delete it first if you want to replace it.")
         return redirect(url_for("import_page"))
-
-    df = df.rename(columns={"student id": "student_id"})
 
     df_clean, summary = preprocess_dataframe(df)
 
@@ -1801,15 +2134,6 @@ def upload():
     low_count = (df_clean["risk_tier"] == "Low").sum()
     medium_count = (df_clean["risk_tier"] == "Medium").sum()
     high_count = at_risk_count  # "At-Risk" tier renamed to "High" for this display
-    
-# Build a list of student records to display in the table
-    display_cols = ["student_id", "sex", "age", "activities", "failures", "absences", "risk_probability", "risk_tier"]
-    students_list = df_clean[display_cols].to_dict(orient="records")
-
-# Build the "Students Requiring Attention" list — at-risk students only, highest probability first
-    attention_df = df_clean[df_clean["risk_tier"] == "High"][display_cols]
-    attention_df = attention_df.sort_values("risk_probability", ascending=False)
-    attention_list = attention_df.to_dict(orient="records")
 
     import json
 
@@ -1832,8 +2156,6 @@ def upload():
             return redirect(url_for("import_page"))
 
         if existing_row:
-            # REPLACE mode: update the existing class row in place (keeps the same id),
-            # and wipe its old student rows before inserting the new ones.
             class_id = existing_row[0]
             cursor.execute(
                 """UPDATE classes SET total_students = %s, at_risk_count = %s, not_at_risk_count = %s,
@@ -1855,10 +2177,18 @@ def upload():
             )
             class_id = cursor.lastrowid
 
+        raw_lookup = raw_categorical.set_index("student_id").to_dict(orient="index")
+
         for _, student in df_clean.iterrows():
             student_dict = student.to_dict()
             # Convert any non-JSON-safe types (like numpy numbers) to plain Python types
             student_dict = {k: (v.item() if hasattr(v, "item") else v) for k, v in student_dict.items()}
+
+            # Re-attach the original text values (lost during one-hot encoding) for display
+            raw_vals = raw_lookup.get(int(student["student_id"]), {})
+            student_dict["Mjob"] = raw_vals.get("Mjob")
+            student_dict["Fjob"] = raw_vals.get("Fjob")
+            student_dict["guardian"] = raw_vals.get("guardian")
 
             cursor.execute(
                 """INSERT INTO students (class_id, student_number, email, risk_probability, risk_tier, full_data)
@@ -1870,7 +2200,6 @@ def upload():
         conn.commit()
         cursor.close()
         conn.close()
-
     except Exception as e:
         print(f"Database save error: {e}")
         flash("There was a problem saving your data. Please try again.")
@@ -1882,8 +2211,7 @@ def upload():
     add_notification(f"{class_name} uploaded successfully", category="upload", link_url=url_for("dashboard_page", **{"class": class_key}))
     if at_risk_count > 0:
         add_notification(f"{int(at_risk_count)} at-risk students identified in {class_name}", category="high_risk", link_url=url_for("students_page", **{"class": class_key, "tier": "High"}))
-   
-    # Count how many students would receive emails, but DON'T send yet — wait for confirmation
+
     absence_flagged_count = int((df_clean["absences"] > 10).sum())
     support_flagged_count = int((df_clean["activities"] == 0).sum())
 
@@ -1902,6 +2230,77 @@ def upload():
     return redirect(url_for("dashboard_page", **{"class": class_key}))
 
 RISK_COLORS = {"Low": "#27ae60", "Medium": "#e67e22", "High": "#e74c3c"}
+
+def get_all_master_classes():
+    """All distinct class names registered in the master database, each with its student count."""
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        """SELECT class_name, COUNT(*) as student_count
+           FROM students_master
+           GROUP BY class_name
+           ORDER BY class_name"""
+    )
+    rows = cursor.fetchall()
+    cursor.close()
+    conn.close()
+    return rows
+
+def get_all_lecturer_submissions(class_name):
+    """All (semester, subject, teacher name) combinations any lecturer has submitted for this class name."""
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        """SELECT c.id, c.teacher_id, c.semester, c.subject, c.total_students, u.name as teacher_name
+           FROM classes c
+           JOIN users u ON c.teacher_id = u.id
+           WHERE c.class_name = %s
+           ORDER BY c.semester DESC""",
+        (class_name,)
+    )
+    rows = cursor.fetchall()
+    cursor.close()
+    conn.close()
+    return rows
+
+def get_all_students_for_admin(class_name_filter=None):
+    """All students from students_master, LEFT JOINed against any lecturer-submitted
+    marks. Students with no submitted marks yet show NULL for absences/quiz/risk_tier
+    rather than being hidden."""
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+
+    query = """
+        SELECT
+            sm.student_id,
+            sm.class_name,
+            sm.sex,
+            sm.age,
+            sm.failures,
+            sm.activities,
+            sm.health,
+            c.id AS class_id,
+            s.risk_tier,
+            s.risk_probability,
+            JSON_UNQUOTE(JSON_EXTRACT(s.full_data, '$.absences')) AS absences,
+            JSON_UNQUOTE(JSON_EXTRACT(s.full_data, '$.quiz')) AS quiz,
+            c.subject,
+            c.semester
+        FROM students_master sm
+        LEFT JOIN classes c ON c.class_name = sm.class_name
+        LEFT JOIN students s ON s.class_id = c.id AND s.student_number = sm.student_id
+    """
+    params = ()
+    if class_name_filter:
+        query += " WHERE sm.class_name = %s"
+        params = (class_name_filter,)
+    query += " ORDER BY sm.class_name, sm.student_id"
+
+    cursor.execute(query, params)
+    rows = cursor.fetchall()
+    cursor.close()
+    conn.close()
+    return rows
 
 @app.route("/check-class-exists", methods=["POST"])
 def check_class_exists():
@@ -2220,8 +2619,11 @@ def notify_advisors_attendance(class_id):
 
 @app.route("/student/<class_name>/<int:student_id>")
 def student_detail(class_name, student_id):
-    teacher_id = session["user_id"]
-    classes_store = get_teacher_classes(teacher_id)
+    if is_admin():
+        classes_store = get_all_classes_admin()
+    else:
+        teacher_id = session["user_id"]
+        classes_store = get_teacher_classes(teacher_id)
 
     if class_name not in classes_store:
         return f"Class '{escape(class_name)}' not found."
@@ -2234,11 +2636,12 @@ def student_detail(class_name, student_id):
 
     student = add_display_columns(student_row).iloc[0]
     risk_color = RISK_COLORS.get(student["risk_tier"], "#999999")
+    risk_explanation = get_risk_explanation(student)
 
     actual_class_name = classes_store[class_name]["class_name"]
     progress = get_student_progress(classes_store, actual_class_name, student_id)
 
-    return render_template("student_detail.html", student=student, class_name=class_name, risk_color=risk_color, progress=progress)
+    return render_template("student_detail.html", student=student, class_name=class_name, risk_color=risk_color, risk_explanation=risk_explanation, progress=progress)
 
 EDITABLE_STUDENT_FIELDS = {
     "absences": {"type": "int", "min": 0, "max": 365},
@@ -2248,6 +2651,42 @@ EDITABLE_STUDENT_FIELDS = {
     "health": {"type": "int", "min": 1, "max": 5},
 }
 
+def get_risk_explanation(student):
+    """Generate a short, plain-language explanation for why this student's risk
+    probability is what it is, based on the model's top-weighted factors."""
+    reasons = []
+
+    quiz = student.get("quiz")
+    if quiz is not None and quiz < 10:
+        reasons.append(f"Quiz score ({quiz}/20) is below the typical passing range, which the model weighs most heavily.")
+
+    absences = student.get("absences")
+    if absences is not None and absences > 10:
+        reasons.append(f"High absences ({absences} days) this semester.")
+
+    failures = student.get("failures")
+    if failures is not None and failures > 0:
+        reasons.append(f"Has {failures} previous class failure(s).")
+
+    health = student.get("health")
+    if health is not None and health <= 2:
+        reasons.append(f"Reported health status is on the lower end ({health}/5).")
+
+    if not reasons:
+        reasons.append("Risk is driven by a combination of smaller factors rather than one dominant cause.")
+
+    return reasons
+
+def get_class_risk_probabilities(class_id):
+    """Fetch ONLY risk_probability for a class — much cheaper than get_class_dataframe()
+    when only the probability distribution is needed, since it skips decoding full_data JSON."""
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute("SELECT risk_probability FROM students WHERE class_id = %s", (class_id,))
+    rows = cursor.fetchall()
+    cursor.close()
+    conn.close()
+    return pd.DataFrame(rows)
 
 @app.route("/student/<class_name>/<int:student_id>/edit", methods=["POST"])
 def edit_student(class_name, student_id):
@@ -2630,6 +3069,7 @@ def login():
             session["user_id"] = user["id"]
             session["user_name"] = user["name"]
             session["user_email"] = user["email"]
+            session["user_role"] = user["role"]
             log_event("login_success", user_id=user["id"], email=email, detail="remembered device, 2FA skipped")
             flash(f"Welcome back, {user['name']}!", "success")
             return redirect(url_for("home"))
@@ -2685,7 +3125,7 @@ def verify_login_code():
             conn = get_db_connection()
             cursor = conn.cursor(dictionary=True)
             cursor.execute(
-                "SELECT id, name, email, two_fa_code, two_fa_expires, two_fa_attempts FROM users WHERE id = %s",
+                "SELECT id, name, email, role, two_fa_code, two_fa_expires, two_fa_attempts FROM users WHERE id = %s",
                 (session["pending_user_id"],)
             )
             user = cursor.fetchone()
@@ -2749,6 +3189,7 @@ def verify_login_code():
         session["user_id"] = user["id"]
         session["user_name"] = user["name"]
         session["user_email"] = user["email"]
+        session["user_role"] = user["role"]
 
         log_event("login_success", user_id=user["id"], email=user["email"], detail="2FA passed")
         flash(f"Welcome back, {user['name']}!", "success")

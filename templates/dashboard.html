@@ -48,13 +48,13 @@
 
 <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap;">
     <div>
-        <h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">
-            {% if current_class_id %}{{ current_class_name }} &mdash; {{ selected_class.split('(')[-1].rstrip(')') }}
-            {% elif selected_class.startswith('semester:') %}{{ selected_class.replace('semester:', '') }}
-            {% elif selected_class.startswith('subject:') %}{{ selected_class.replace('subject:', '') }}
-            {% elif selected_class.startswith('year:') %}{{ selected_class.replace('year:', '') }}
-            {% else %}Dashboard{% endif %}
-        </h1>
+<h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">
+    {% if current_class_id %}{{ current_class_name }}{% if not is_admin %} &mdash; {{ selected_class.split('(')[-1].rstrip(')') }}{% endif %}
+    {% elif selected_class.startswith('semester:') %}{{ selected_class.replace('semester:', '') }}
+    {% elif selected_class.startswith('subject:') %}{{ selected_class.replace('subject:', '') }}
+    {% elif selected_class.startswith('year:') %}{{ selected_class.replace('year:', '') }}
+    {% else %}Dashboard{% endif %}
+</h1>
         <p style="color:var(--ink-muted); font-size:14px; margin:0;">
             {% if current_class_id %}Trends, distribution and risk factors for this class.
             {% elif selected_class.startswith('semester:') %}Trends, distribution and risk factors across all classes in {{ selected_class.replace('semester:', '') }}.
@@ -67,7 +67,7 @@
         <a href="/dashboard/export-csv/{{ current_class_id }}" style="background:var(--blue); color:white; text-decoration:none; padding:10px 18px; border-radius:8px; font-weight:600; font-size:14px; display:inline-flex; align-items:center;">
             Export CSV
         </a>
-        {% if high_count > 0 %}
+        {% if high_count > 0 and not is_admin %}
         <button type="button" onclick="if(confirm('This will email the academic advisor of each High-risk student in {{ current_class_name }}. Are you sure?')) { document.getElementById('dashboardNotifyForm').submit(); }" style="background:var(--amber);">
             Notify Advisors (High Risk)
         </button>

@@ -3,32 +3,27 @@
 {% block title %}Import Student Data - EduHelp{% endblock %}
 
 {% block content %}
-    {% with messages = get_flashed_messages(with_categories=True) %}
-        {% if messages %}
-        <div id="errorModal" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); display:flex; align-items:center; justify-content:center; z-index:100;">
-            <div style="background:var(--card); border-radius:10px; padding:25px; max-width:400px; box-shadow:0 4px 20px rgba(0,0,0,0.2);">
-                {% set is_success = messages | selectattr("0", "equalto", "success") | list | length > 0 %}
-                <h3 style="margin-top:0; color:{{ 'var(--blue)' if is_success else 'var(--red)' }};">{{ '✓ Success' if is_success else '⚠ Upload Error' }}</h3>
-                {% for category, message in messages %}
-                <p style="font-size:14px; color:var(--ink-muted);">{{ message }}</p>
-                {% endfor %}
-                <button onclick="document.getElementById('errorModal').style.display='none'" style="margin-top:10px; background:var(--ink); color:var(--card); border:none; padding:10px 20px; border-radius:8px; font-weight:600; cursor:pointer;">Close</button>
-            </div>
-        </div>
-        {% endif %}
-    {% endwith %}
 
-    <h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">Import Student Data</h1>
-    <p style="color:var(--ink-muted); font-size:14px; margin:0 0 24px;">Upload a class file to predict each student's risk.</p>
+    <h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">{{ 'Upload Master Student Database' if is_admin else 'Import Student Data' }}</h1>
+    <p style="color:var(--ink-muted); font-size:14px; margin:0 0 24px;">{{ 'Admin only. This data is shared across all lecturers and classes.' if is_admin else "Upload a class file to predict each student's risk." }}</p>
 
     <div style="display:grid; grid-template-columns:2fr 1fr; gap:40px; align-items:stretch;">
 
         <div style="padding-right:20px; border-right:1px solid var(--line);">
             <div style="margin-bottom:16px;">
-                <h3 style="font-family:var(--serif); margin:0; font-size:18px; font-weight:600;">1. Set Import Details</h3>
+                <h3 style="font-family:var(--serif); margin:0; font-size:18px; font-weight:600;">{{ 'Upload Your File' if is_admin else '1. Set Import Details' }}</h3>
             </div>
 
+{% if is_admin %}
+<form action="/admin/upload-master" method="POST" enctype="multipart/form-data" onsubmit="showProcessing()">
+    <div style="margin-bottom:20px;">
+        <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Class Name</label>
+        <input type="text" name="class_name" placeholder="e.g. Ad Astra" required class="import-input" style="margin-top:0;">
+    </div>
+{% else %}
 <form action="/upload" method="POST" enctype="multipart/form-data">
+{% endif %}
+                {% if not is_admin %}
                 <div style="margin-bottom:28px;">
 <div style="display:grid; grid-template-columns:1.2fr 1fr 0.8fr 0.8fr; gap:14px;">
     <div>
@@ -77,31 +72,36 @@
                         </div>
                     </div>
                 </div>
+                {% endif %}
 
+                {% if not is_admin %}
                 <div style="margin-bottom:16px;">
                     <h3 style="font-family:var(--serif); margin:0; font-size:18px; font-weight:600;">2. Upload Your File</h3>
                     <p style="margin:2px 0 0; color:var(--ink-muted); font-size:13px;">Supported format: Excel (.xlsx)</p>
                 </div>
+                {% endif %}
 
                 <div id="dropZone" style="border:2px dashed var(--line); border-radius:14px; padding:50px 20px; text-align:center; background:var(--bg); cursor:pointer;">
                     <div style="margin-bottom:10px;"><img src="{{ url_for('static', filename='icons/cloud-icon.svg') }}" width="40" class="theme-icon"></div>
                     <p style="font-weight:600; margin:0 0 4px;">Drag and drop your file here</p>
                     <p style="color:var(--ink-muted); font-size:13px; margin:0 0 14px;">or</p>
                     <button type="button" onclick="document.getElementById('fileInput').click()" style="width:auto; padding:10px 24px; background:var(--ink); color:var(--card); border:none; border-radius:8px; font-weight:600; cursor:pointer;">Choose File</button>
-                    <input type="file" id="fileInput" name="csv_file" accept=".xlsx" required style="display:none;">
+                    <input type="file" id="fileInput" name="{{ 'master_file' if is_admin else 'csv_file' }}" accept=".xlsx" required style="display:none;">
                     <p id="fileNameDisplay" style="color:var(--ink-muted); font-size:13px; margin-top:14px;">No file chosen</p>
                 </div>
 
+                {% if not is_admin %}
                 <label style="display:flex; align-items:flex-start; gap:10px; font-size:13px; margin-top:20px; cursor:pointer;">
                     <input type="checkbox" name="consent" required style="margin-top:3px;">
                     <span style="color:var(--ink-muted);">I confirm I am authorised to upload this student data, and that it will be used only to support students' academic progress.</span>
                 </label>
+                {% endif %}
 
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-top:16px; background:var(--blue-tint); border-radius:12px; padding:14px 18px; gap:16px;">
                     <p style="font-size:13px; color:var(--ink); margin:0;">
-                        Make sure your file follows the correct format and contains the required columns for accurate analysis.
+                        {{ 'This will add new students or update existing ones, matched by Student ID.' if is_admin else 'Make sure your file follows the correct format and contains the required columns for accurate analysis.' }}
                     </p>
-                    <button type="submit" style="width:auto; padding:12px 24px; background:var(--ink); color:var(--card); border:none; border-radius:8px; font-weight:600; cursor:pointer; white-space:nowrap;">Upload & Analyze →</button>
+                    <button type="submit" style="width:auto; padding:12px 24px; background:var(--ink); color:var(--card); border:none; border-radius:8px; font-weight:600; cursor:pointer; white-space:nowrap;">{{ 'Upload Master Data →' if is_admin else 'Upload & Analyze →' }}</button>
                 </div>
 
             </form>
@@ -190,18 +190,25 @@
             <div style="display:flex; align-items:flex-start; gap:14px; margin-bottom:32px;">
                 <span><img src="{{ url_for('static', filename='icons/check-icon.svg') }}" width="20" class="theme-icon"></span>
                 <div style="font-size:13px; color:var(--ink); line-height:1.5;">
-                    <p style="margin:0 0 6px;">Include all required columns:</p>
-                    <ul style="margin:0; padding-left:18px;">
-                        <li>Student ID</li>
-                        <li>Demographic and background details</li>
-                        <li>Quiz, Test 1 and Test 2 scores</li>
-                        <li>Student email and advisor email</li>
-                    </ul>
+            <p style="margin:0 0 6px;">Include these columns:</p>
+                <ul style="margin:0; padding-left:18px;">
+                {% if is_admin %}
+                <li>Class Name (entered above, not in the file)</li>
+                <li>Student ID, Sex, Age, Address, Parent Status</li>
+                <li>Mother's/Father's Job, Guardian</li>
+                <li>Failures, Activities, Health</li>
+                <li>Student email and Advisor email</li>
+                {% else %}
+                <li>Student ID (must already exist in the master database — ask Admin if unsure)</li>
+                <li>Absences</li>
+                <li>Quiz, Test 1 and Test 2 scores</li>
+                {% endif %}
+                </ul>
                 </div>
             </div>
             <div style="display:flex; align-items:flex-start; gap:14px; margin-bottom:40px;">
                 <span><img src="{{ url_for('static', filename='icons/check-icon.svg') }}" width="20" class="theme-icon"></span>
-                <p style="font-size:13px; margin:0; color:var(--ink); line-height:1.5;">Check that the data is accurate and up to date.</p>
+                <p style="font-size:13px; margin:0; color:var(--ink); line-height:1.5;">{{ 'Existing students (matched by Student ID) will be updated, not duplicated.' if is_admin else 'Check that the data is accurate and up to date.' }}</p>
             </div>
 
             <hr style="border:none; border-top:1px solid var(--line); margin:0 0 40px;">
