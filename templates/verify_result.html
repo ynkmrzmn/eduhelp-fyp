@@ -1,0 +1,17 @@
+{% extends "base_auth.html" %}
+
+{% block title %}Account Verification - EduHelp{% endblock %}
+
+{% block content %}
+    {% if success %}
+        <div style="width:64px; height:64px; border-radius:50%; background:#e5f7ef; display:flex; align-items:center; justify-content:center; margin:0 auto 20px; font-size:28px;">✅</div>
+        <h1>Account Verified!</h1>
+        <p class="auth-subtitle">{{ message }}</p>
+        <a href="/login" class="btn" style="display:block; text-decoration:none; text-align:center;">Go to Login</a>
+    {% else %}
+        <div style="width:64px; height:64px; border-radius:50%; background:#fdeaea; display:flex; align-items:center; justify-content:center; margin:0 auto 20px; font-size:28px;">❌</div>
+        <h1>Verification Failed</h1>
+        <p class="auth-subtitle">{{ message }}</p>
+        <a href="/register" class="btn" style="display:block; text-decoration:none; text-align:center;">Back to Register</a>
+    {% endif %}
+{% endblock %}

@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>EduHelp Dashboard - Results</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; background: #f5f7fa; }
+        h1 { color: #2c3e50; }
+        .cards { display: flex; gap: 20px; margin-top: 20px; }
+        .card {
+            background: white;
+            border-radius: 10px;
+            padding: 20px 30px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+            text-align: center;
+            flex: 1;
+        }
+        .card h2 { margin: 0; font-size: 32px; }
+        .card p { margin: 5px 0 0; color: #666; text-transform: uppercase; font-size: 13px; }
+        .at-risk h2 { color: #e74c3c; }
+        .not-at-risk h2 { color: #27ae60; }
+        .total h2 { color: #2c3e50; }
+        .rate h2 { color: #e67e22; }
+        .summary-box {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            margin-top: 30px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+        }
+        a { display: inline-block; margin-top: 20px; }
+
+        .attention-box {
+            background: #fff5f5;
+            border: 1px solid #e74c3c;
+            border-radius: 10px;
+            padding: 20px;
+            margin-top: 30px;
+        }
+        .attention-box h2 { color: #e74c3c; margin-top: 0; }
+        .attention-box li { margin-bottom: 6px; }
+        
+    </style>
+</head>
+<body>
+    <h1>EduHelp Dashboard</h1>
+
+    <div class="cards">
+        <div class="card total">
+            <h2>{{ total_students }}</h2>
+            <p>Total Students</p>
+        </div>
+        <div class="card at-risk">
+            <h2>{{ at_risk_count }}</h2>
+            <p>At Risk</p>
+        </div>
+        <div class="card not-at-risk">
+            <h2>{{ not_at_risk_count }}</h2>
+            <p>Not At Risk</p>
+        </div>
+        <div class="card rate">
+            <h2>{{ at_risk_percentage }}%</h2>
+            <p>At-Risk Rate</p>
+        </div>
+    </div>
+
+    <div class="summary-box">
+        <strong>Data Processing Summary</strong><br>
+        Original records: {{ summary.original_records }}<br>
+        Duplicates removed: {{ summary.duplicates_removed }}<br>
+        Final records: {{ summary.final_records }}<br>
+        Missing values: {{ summary.missing_values }}
+    </div>
+
+    <div class="attention-box">
+        <h2>Students Requiring Attention</h2>
+        {% if attention_students %}
+        <ul>
+            {% for student in attention_students %}
+            <li>
+                <a href="/student/{{ student.student_id }}">Student {{ student.student_id }}</a> —
+                {{ "%.0f"|format(student.risk_probability * 100) }}% —
+                At-Risk
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p>No students currently flagged as At-Risk.</p>
+        {% endif %}
+    </div>
+
+    <a href="/">← Upload another file</a>
+    <h2>Student Risk Table</h2>
+    <input type="text" id="searchBox" onkeyup="filterTable()" placeholder="Search by student ID...">
+    <select id="tierFilter" onchange="filterTable()">
+        <option value="">All Risk Tiers</option>
+        <option value="Low">Low</option>
+        <option value="Average">Average</option>
+        <option value="At-Risk">At-Risk</option>
+    </select>
+    <button onclick="clearFilters()">Clear Filter</button>
+
+    <table id="studentTable" border="1" cellpadding="8" cellspacing="0" style="width:100%; margin-top:15px; background:white;">
+    <thead>
+            <tr>
+                <th>Student ID</th>
+                <th>School</th>
+                <th>Sex</th>
+                <th>Age</th>
+                <th onclick="sortTable(4)" style="cursor:pointer;">Study Time ⇅</th>
+                <th onclick="sortTable(5)" style="cursor:pointer;">Failures ⇅</th>
+                <th onclick="sortTable(6)" style="cursor:pointer;">Absences ⇅</th>
+                <th onclick="sortTable(7)" style="cursor:pointer;">Risk Probability ⇅</th>
+                <th>Risk Tier</th>
+            </tr>
+    </thead>
+        <tbody>
+            {% for student in students %}
+            <tr class="risk-{{ student.risk_tier }}" data-original-order="{{ loop.index0 }}">
+                <td><a href="/student/{{ student.student_id }}">{{ student.student_id }}</a></td>
+                <td>{{ student.school }}</td>
+                <td>{{ student.sex }}</td>
+                <td>{{ student.age }}</td>
+                <td>{{ student.studytime }}</td>
+                <td>{{ student.failures }}</td>
+                <td>{{ student.absences }}</td>
+                <td>{{ "%.2f"|format(student.risk_probability) }}</td>
+                <td>{{ student.risk_tier }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <script>
+        function filterTable() {
+            const searchValue = document.getElementById("searchBox").value.toLowerCase();
+            const tierValue = document.getElementById("tierFilter").value;
+            const rows = document.querySelectorAll("#studentTable tbody tr");
+
+            rows.forEach(row => {
+                const studentId = row.cells[0].textContent.toLowerCase();
+                const riskTier = row.cells[8].textContent.trim();
+
+                const matchesSearch = studentId.includes(searchValue);
+                const matchesTier = (tierValue === "") || (riskTier === tierValue);
+
+                row.style.display = (matchesSearch && matchesTier) ? "" : "none";
+            });
+        }
+
+        function clearFilters() {
+            document.getElementById("searchBox").value = "";
+            document.getElementById("tierFilter").value = "";
+
+            const table = document.getElementById("studentTable");
+            const tbody = table.querySelector("tbody");
+            const rows = Array.from(tbody.querySelectorAll("tr"));
+
+            rows.sort((rowA, rowB) => {
+                return parseInt(rowA.getAttribute("data-original-order")) - parseInt(rowB.getAttribute("data-original-order"));
+            });
+            rows.forEach(row => tbody.appendChild(row));
+
+            table.removeAttribute("data-sort-col");
+            table.removeAttribute("data-sort-dir");
+
+            filterTable();
+        }
+
+        function sortTable(colIndex) {
+            const table = document.getElementById("studentTable");
+            const tbody = table.querySelector("tbody");
+            const rows = Array.from(tbody.querySelectorAll("tr"));
+
+            const isAscending = table.getAttribute("data-sort-col") != colIndex || table.getAttribute("data-sort-dir") === "desc";
+
+            rows.sort((rowA, rowB) => {
+                const valA = parseFloat(rowA.cells[colIndex].textContent);
+                const valB = parseFloat(rowB.cells[colIndex].textContent);
+                return isAscending ? valA - valB : valB - valA;
+            });
+
+            rows.forEach(row => tbody.appendChild(row));
+
+            table.setAttribute("data-sort-col", colIndex);
+            table.setAttribute("data-sort-dir", isAscending ? "asc" : "desc");
+        }
+    </script>
+</body>
+</html>

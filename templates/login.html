@@ -1,0 +1,46 @@
+{% extends "base_auth.html" %}
+
+{% block title %}Login - EduHelp{% endblock %}
+
+{% block content %}
+    <div class="auth-icon"><img src="{{ url_for('static', filename='icons/eduhelp-icon.png') }}" width="64"></div>
+    <h1 style="margin-bottom:28px;">Sign in to EduHelp</h1>
+
+    <form method="POST" action="/login">
+        <label class="field-label">Email</label>
+        <div class="input-icon-wrap">
+            <input type="email" name="email" placeholder="abc@gmail.com" required style="padding-left:16px;">
+        </div>
+
+        <label class="field-label">Password</label>
+        <div class="input-icon-wrap" style="position:relative;">
+            <input type="password" name="password" id="loginPassword" placeholder="••••••••" required style="padding-left:16px; padding-right:44px;">
+            <span onclick="togglePassword('loginPassword', this)" class="password-toggle">
+                <img src="{{ url_for('static', filename='icons/eye-closed-icon.svg') }}" width="18" class="toggle-icon">
+            </span>
+        </div>
+
+        <div class="form-row">
+            <label><input type="checkbox" name="remember_me"> Remember me</label>
+            <a href="/forgot-password" class="auth-link">Forgot password?</a>
+        </div>
+
+        <button type="submit">Log In</button>
+    </form>
+
+    <p class="auth-footer">Don't have an account? <a href="/register" class="auth-link">Sign up</a></p>
+
+    <script>
+        function togglePassword(inputId, toggleEl) {
+            const input = document.getElementById(inputId);
+            const icon = toggleEl.querySelector(".toggle-icon");
+            if (input.type === "password") {
+                input.type = "text";
+                icon.src = "{{ url_for('static', filename='icons/eye-opened-icon.svg') }}";
+            } else {
+                input.type = "password";
+                icon.src = "{{ url_for('static', filename='icons/eye-closed-icon.svg') }}";
+            }
+        }
+    </script>
+{% endblock %}

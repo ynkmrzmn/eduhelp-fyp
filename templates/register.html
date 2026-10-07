@@ -1,0 +1,42 @@
+{% extends "base_auth.html" %}
+
+{% block title %}Register - EduHelp{% endblock %}
+
+{% block content %}
+    <div class="auth-icon"><img src="{{ url_for('static', filename='icons/EduHelp-icon.png') }}" width="64"></div>
+    <h1>Create your account</h1>
+    <p class="auth-subtitle">Set up EduHelp to start tracking academic risk for your classes.</p>
+
+    {% if errors %}
+    <div style="background:#fdeaea; border:1px solid #f5c6cb; border-radius:10px; padding:14px 16px; margin-bottom:20px; text-align:left;">
+        <strong style="color:#c0392b; font-size:13px;">Please fix the following:</strong>
+        <ul style="margin:8px 0 0; padding-left:18px; color:#c0392b; font-size:13px;">
+            {% for error in errors %}
+            <li>{{ error }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    <form method="POST" action="/register">
+        <div class="input-icon-wrap">
+            <span><img src="{{ url_for('static', filename='icons/fullname-icon.svg') }}" width="16"></span>
+            <input type="text" name="name" placeholder="Full Name" value="{{ name or '' }}" required>
+        </div>
+        <div class="input-icon-wrap">
+            <span><img src="{{ url_for('static', filename='icons/email-icon.svg') }}" width="16"></span>
+            <input type="email" name="email" placeholder="Email" value="{{ email or '' }}" required>
+        </div>
+        <div class="input-icon-wrap">
+            <span><img src="{{ url_for('static', filename='icons/password-icon.svg') }}" width="16"></span>
+            <input type="password" name="password" placeholder="Password (min 8 characters)" required minlength="8">
+        </div>
+        <div class="input-icon-wrap">
+            <span><img src="{{ url_for('static', filename='icons/password-icon.svg') }}" width="16"></span>
+            <input type="password" name="confirm_password" placeholder="Confirm Password" required minlength="8">
+        </div>
+        <button type="submit">Create Account</button>
+    </form>
+
+    <p class="auth-footer">Already have an account? <a href="/login">Log in</a></p>
+{% endblock %}

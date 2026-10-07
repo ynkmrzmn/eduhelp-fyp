@@ -1,0 +1,231 @@
+{% extends "base.html" %}
+
+{% block title %}All Students - EduHelp{% endblock %}
+
+{% block content %}
+<style>
+    .students-filter-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+    .filter-pill {
+        padding: 10px 16px; border-radius: 6px; border: 1px solid var(--line);
+        font-family: var(--sans); font-size: 13px; background: var(--card); color: var(--ink);
+        min-width: 160px;
+    }
+    .students-stat-strip { display: flex; flex-wrap: wrap; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 20px 0; }
+    .students-stat-block { flex: 1; min-width: 160px; padding: 14px 28px; border-left: 1px solid var(--line); }
+    .students-stat-block:first-child { border-left: none; }
+    .students-stat-label { font-size: 12px; color: var(--ink-muted); margin-bottom: 6px; }
+    .students-stat-num { font-family: var(--serif); font-size: 28px; font-weight: 600; color: var(--ink); }
+    .students-stat-sub { font-size: 11px; color: var(--ink-muted); margin-top: 4px; }
+    .student-id-link { text-decoration: none; }
+    .student-id-link:hover { text-decoration: underline !important; }
+    .students-table-wrap { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; overflow-x: auto; }
+    .students-table { width: 100%; border-collapse: collapse; }
+    .students-table th { text-align: left; font-size: 12px; color: var(--ink-muted); padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    .students-table td { padding: 12px; border-bottom: 1px solid var(--line); font-size: 13px; white-space: nowrap; color: var(--ink); }
+    .students-table tr:hover td { background: var(--bg); }
+    .prob-bar-track { width: 90px; height: 6px; background: var(--line); border-radius: 999px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 8px; }
+    .prob-bar-fill { height: 100%; border-radius: 999px; background: var(--red); width: 0; display: block; }
+    .tier-pill { font-size: 11px; padding: 3px 10px; border-radius: 4px; font-weight: 700; }
+    .tier-low { background: #e5f7ef; color: #1e9e63; }
+    .tier-avg { background: #fef6d8; color: #b7860b; }
+    .tier-high { background: #fdeaea; color: #d1453b; }
+    .sortable { cursor: pointer; user-select: none; }
+    .sortable:hover { color: var(--blue); }
+    .sort-arrow { font-size: 10px; opacity: 0.5; }
+
+    .pagination-row { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; font-size: 13px; color: var(--ink-muted); flex-wrap: wrap; gap: 10px; }
+    .page-btn {
+        width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--card);
+        display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: var(--ink);
+        font-size: 13px; margin: 0 2px;
+    }
+    .page-btn.active { background: var(--ink); color: var(--card); border-color: var(--ink); }
+</style>
+
+<h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">All Students</h1>
+<p style="color:var(--ink-muted); font-size:14px; margin:0 0 20px;">
+    {{ unique_student_count }} students &middot; Monitor and manage student risk across all classes
+</p>
+
+<form method="GET" action="/students" class="students-filter-row" id="filterForm">
+    <select name="class" id="classFilterSelect" onchange="handleClassChange(this)" class="filter-pill">
+    <option value="all" {% if selected_class == "all" %}selected{% endif %}>All Classes</option>
+    {% for class_name in class_names %}
+    <option value="{{ class_name }}" {% if selected_class == class_name %}selected{% endif %}>{{ class_name.split('(')[0].strip() }}</option>
+    {% endfor %}
+</select>
+
+    <select name="year" id="yearFilterSelect" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+        <option value="all" {% if selected_year == "all" %}selected{% endif %}>All Years</option>
+        {% for year in available_years %}
+        <option value="{{ year }}" {% if selected_year == year %}selected{% endif %}>{{ year }}</option>
+        {% endfor %}
+    </select>
+
+    <select name="subject" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+        <option value="all" {% if selected_subject == "all" %}selected{% endif %}>All Subjects</option>
+        {% for subj in available_subjects %}
+        <option value="{{ subj }}" {% if selected_subject == subj %}selected{% endif %}>{{ subj }}</option>
+        {% endfor %}
+    </select>
+
+    <select name="tier" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+        <option value="" {% if selected_tier == "" %}selected{% endif %}>All Risk Tiers</option>
+        <option value="Low" {% if selected_tier == "Low" %}selected{% endif %}>Low Risk</option>
+        <option value="Medium" {% if selected_tier == "Medium" %}selected{% endif %}>Medium Risk</option>
+        <option value="medium-high" {% if selected_tier == "medium-high" %}selected{% endif %}>Medium & High Risk</option>
+        <option value="High" {% if selected_tier == "High" %}selected{% endif %}>High Risk</option>
+    </select>
+
+    <div style="flex:1; min-width:200px; position:relative;">
+        <img src="{{ url_for('static', filename='icons/search-icon.svg') }}" width="14" style="position:absolute; left:16px; top:50%; transform:translateY(-50%);">
+        <input type="text" name="search" value="{{ search_query }}" placeholder="Search by student ID..." class="filter-pill" style="width:100%; padding-left:38px;">
+    </div>
+    <input type="hidden" name="per_page" value="{{ per_page }}">
+</form>
+
+<div class="students-stat-strip">
+    <div class="students-stat-block">
+        <div class="students-stat-label">Total Students</div>
+        <div class="students-stat-num">{{ unique_student_count }}</div>
+    </div>
+    <div class="students-stat-block" style="background:var(--red-tint);">
+        <div class="students-stat-label" style="color:var(--red);">High Risk (all semesters)</div>
+        <div class="students-stat-num" style="color:var(--red);">{{ at_risk_count }}</div>
+        <div class="students-stat-sub" style="color:var(--red);">{{ at_risk_percentage }}%</div>
+    </div>
+    <div class="students-stat-block">
+        <div class="students-stat-label">Average Risk Probability</div>
+        <div class="students-stat-num">{{ avg_risk_probability }}%</div>
+    </div>
+    <div class="students-stat-block">
+        <div class="students-stat-label">Low Risk (all semesters)</div>
+        <div class="students-stat-num">{{ low_risk_count }}</div>
+        <div class="students-stat-sub">{{ low_risk_percentage }}%</div>
+    </div>
+</div>
+
+<div class="students-table-wrap">
+    {% if absence_min is not none or absence_max is not none %}
+    <p style="font-size:13px; background:#fef6d8; color:#b7860b; padding:8px 14px; border-radius:8px; margin:0 0 14px;">
+        Showing students with
+        {% if absence_min is not none and absence_max is not none %}{{ absence_min }}-{{ absence_max }}{% elif absence_min is not none %}{{ absence_min }}+{% else %}up to {{ absence_max }}{% endif %}
+        absences.
+        <a href="/students" style="color:#b7860b; font-weight:700; margin-left:8px;">Clear filter</a>
+    </p>
+    {% endif %}
+    <p style="font-size:13px; color:var(--ink-muted); margin-top:0;">
+        {% if total_count > 0 %}Showing {{ start_idx }}–{{ end_idx }} of {{ total_count }} records{% else %}No students found{% endif %}
+    </p>
+
+    <table class="students-table">
+        <thead>
+            <tr>
+                <th>Student ID</th>
+                <th>Class</th>
+                <th>Sex</th>
+                <th>Age</th>
+                <th class="sortable" data-sort="activities">Activities <span class="sort-arrow">⇅</span></th>
+                <th class="sortable" data-sort="failures">Failures <span class="sort-arrow">⇅</span></th>
+                <th class="sortable" data-sort="absences">Absences <span class="sort-arrow">⇅</span></th>
+                <th class="sortable" data-sort="risk_probability">Risk <span class="sort-arrow">⇅</span></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for student in students %}
+            <tr>
+                <td><a href="/student/{{ student.class_key }}/{{ student.student_id }}" class="student-id-link" style="color:var(--blue); font-weight:600;">{{ student.student_id }}</a></td>
+                <td>{{ student.class_name }}</td>
+                <td>{{ student.sex }}</td>
+                <td>{{ student.age }}</td>
+                <td data-value="{{ student.activities }}">{{ "Yes" if student.activities == 1 else "No" }}</td>
+                <td data-value="{{ student.failures }}">{{ student.failures }}</td>
+                <td data-value="{{ student.absences }}">{{ student.absences }}</td>
+                <td data-value="{{ student.risk_probability }}">
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <span class="prob-bar-track"><span class="prob-bar-fill" data-pct="{{ (student.risk_probability * 100) | round | int }}" data-color="{% if student.risk_tier == 'Low' %}#1e9e63{% elif student.risk_tier == 'Medium' %}#d4a017{% else %}#d1453b{% endif %}"></span></span>
+                        <span>{{ "%.0f"|format(student.risk_probability * 100) }}%</span>
+                        <span class="tier-pill {% if student.risk_tier == 'Low' %}tier-low{% elif student.risk_tier == 'Medium' %}tier-avg{% else %}tier-high{% endif %}">{{ student.risk_tier }}</span>
+                    </div>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="pagination-row">
+        <div>
+            Showing {{ start_idx }}–{{ end_idx }} of {{ total_count }} students
+        </div>
+        <div>
+    {% set qs = "&class=" + selected_class + "&year=" + selected_year + "&subject=" + selected_subject + "&tier=" + selected_tier + "&search=" + search_query + "&per_page=" + per_page|string %}
+    {% if absence_min is not none %}{% set qs = qs + "&absence_min=" + absence_min|string %}{% endif %}
+    {% if absence_max is not none %}{% set qs = qs + "&absence_max=" + absence_max|string %}{% endif %}
+            {% if page > 1 %}<a href="/students?page={{ page - 1 }}{{ qs }}" class="page-btn">‹</a>{% endif %}
+            {% for p in range(1, total_pages + 1) %}
+                {% if p == 1 or p == total_pages or (p >= page - 1 and p <= page + 1) %}
+                <a href="/students?page={{ p }}{{ qs }}" class="page-btn {% if p == page %}active{% endif %}">{{ p }}</a>
+                {% elif p == page - 2 or p == page + 2 %}
+                <span style="margin:0 4px;">…</span>
+                {% endif %}
+            {% endfor %}
+            {% if page < total_pages %}<a href="/students?page={{ page + 1 }}{{ qs }}" class="page-btn">›</a>{% endif %}
+        </div>
+    </div>
+</div>
+
+<script>
+    function handleClassChange(select) {
+        var selectedValue = select.value;
+        var yearSelect = document.getElementById("yearFilterSelect");
+
+        if (selectedValue === "all") {
+            yearSelect.value = "all";
+        } else {
+            var match = selectedValue.match(/\((\w+)\s+(\d{4})\)/);
+            if (match) {
+                var year = match[2];
+                for (var i = 0; i < yearSelect.options.length; i++) {
+                    if (yearSelect.options[i].value === year) {
+                        yearSelect.value = year;
+                        break;
+                    }
+                }
+            }
+        }
+        document.getElementById("filterForm").submit();
+    }
+</script>
+
+<script>
+    document.querySelectorAll('.prob-bar-fill').forEach(bar => {
+        bar.style.width = bar.getAttribute('data-pct') + '%';
+        bar.style.backgroundColor = bar.getAttribute('data-color');
+    });
+    document.querySelectorAll('.sortable').forEach((header, colIndexOffset) => {
+        header.addEventListener('click', () => {
+            const table = document.querySelector('.students-table');
+            const tbody = table.querySelector('tbody');
+            const rows = Array.from(tbody.querySelectorAll('tr'));
+            const headers = Array.from(document.querySelectorAll('.students-table th'));
+            const colIndex = headers.indexOf(header);
+
+            const isAscending = header.getAttribute('data-sort-dir') !== 'asc';
+
+            rows.sort((rowA, rowB) => {
+                const cellA = rowA.cells[colIndex];
+                const cellB = rowB.cells[colIndex];
+                const valA = parseFloat(cellA.getAttribute('data-value'));
+                const valB = parseFloat(cellB.getAttribute('data-value'));
+                return isAscending ? valA - valB : valB - valA;
+            });
+
+            rows.forEach(row => tbody.appendChild(row));
+
+            document.querySelectorAll('.sortable').forEach(h => h.removeAttribute('data-sort-dir'));
+            header.setAttribute('data-sort-dir', isAscending ? 'asc' : 'desc');
+        });
+    });
+</script>
+
+{% endblock %}

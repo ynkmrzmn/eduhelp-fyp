@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Security Log - EduHelp{% endblock %}
+{% block content %}
+<style>
+    .log-wrap { background: var(--card); border: 1px solid var(--line); padding: 20px; overflow-x: auto; }
+    .log-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .log-table th { text-align: left; color: var(--ink-muted); padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    .log-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; color: var(--ink); }
+    .ok { color: #1e9e63; font-weight: 700; }
+    .bad { color: var(--red); font-weight: 700; }
+</style>
+<h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">Security Log</h1>
+<p style="color:var(--ink-muted); font-size:14px; margin:0 0 24px;">The latest 200 security events: logins, lockouts, 2FA, password resets, uploads and deletes.</p>
+<div class="log-wrap">
+    <table class="log-table">
+        <thead><tr><th>Time</th><th>Event</th><th>Result</th><th>Email</th><th>IP</th><th>Detail</th></tr></thead>
+        <tbody>
+        {% for ev in events %}
+            <tr>
+                <td>{{ ev.created_at }}</td>
+                <td>{{ ev.event }}</td>
+                <td>{% if ev.success %}<span class="ok">OK</span>{% else %}<span class="bad">FAILED</span>{% endif %}</td>
+                <td>{{ ev.email or "" }}</td>
+                <td>{{ ev.ip or "" }}</td>
+                <td>{{ ev.detail or "" }}</td>
+            </tr>
+        {% else %}
+            <tr><td colspan="6" style="color:var(--ink-muted);">No events yet.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

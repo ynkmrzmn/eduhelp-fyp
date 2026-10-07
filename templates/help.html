@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+
+{% block title %}Help Center - EduHelp{% endblock %}
+
+{% block content %}
+<style>
+    .faq-list { max-width: 720px; }
+    .faq-item { border-bottom: 1px solid var(--line); }
+    .faq-item:first-child { border-top: 1px solid var(--line); }
+    .faq-question {
+        display: flex; justify-content: space-between; align-items: center;
+        width: 100%; background: var(--bg) !important; border: none; cursor: pointer;
+        padding: 18px 16px; text-align: left; border-radius: 10px;
+        font-family: var(--serif); font-size: 17px; font-weight: 600; color: var(--ink) !important;
+        transition: background 0.15s ease;
+    }
+    .faq-question:hover { background: var(--blue-tint) !important; color: var(--blue) !important; }
+    .faq-icon { flex-shrink: 0; margin-left: 16px; transition: transform 0.2s ease; color: var(--ink-muted); }
+    .faq-item.open .faq-icon { transform: rotate(45deg); }
+    .faq-answer { max-height: 0; overflow: hidden; transition: max-height 0.25s ease; }
+    .faq-answer p { margin: 12px 4px 18px; font-size: 14px; line-height: 1.6; color: var(--ink-muted); }
+</style>
+
+<h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">Help Center</h1>
+<p style="color:var(--ink-muted); font-size:14px; margin:0 0 20px;">Answers to common questions about using EduHelp.</p>
+
+<div class="faq-list">
+    <div class="faq-item">
+        <button class="faq-question" onclick="toggleFaq(this)">
+            How do I upload student data?
+            <span class="faq-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+        </button>
+        <div class="faq-answer">
+            <p>Go to "Import Student Data" in the sidebar, download the template, fill it in, then enter your class name and semester, confirm the consent checkbox, upload the Excel (.xlsx) file and click "Upload &amp; Analyze."</p>
+        </div>
+    </div>
+
+    <div class="faq-item">
+        <button class="faq-question" onclick="toggleFaq(this)">
+            What happens after I upload the file?
+            <span class="faq-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+        </button>
+        <div class="faq-answer">
+            <p>EduHelp validates, cleans and preprocesses the data, then predicts a risk probability for every student using a trained machine learning model.</p>
+        </div>
+    </div>
+
+    <div class="faq-item">
+        <button class="faq-question" onclick="toggleFaq(this)">
+            How does EduHelp identify at-risk students?
+            <span class="faq-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+        </button>
+        <div class="faq-answer">
+            <p>A trained Random Forest model analyses each student's background and behavioural information, along with their Quiz score, to produce a risk probability. Test 1 and Test 2 scores are deliberately left out of the prediction, so the system can give an early warning before those results exist.</p>
+        </div>
+    </div>
+
+    <div class="faq-item">
+        <button class="faq-question" onclick="toggleFaq(this)">
+            What's the difference between Quiz, Test 1 and Test 2?
+            <span class="faq-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+        </button>
+        <div class="faq-answer">
+            <p>Quiz is the earliest assessment and is used by the model to help predict risk. Test 1 and Test 2 come later in the semester and are used only to determine whether a student is genuinely at-risk (Test 2 below 10), never as inputs to the prediction itself.</p>
+        </div>
+    </div>
+
+    <div class="faq-item">
+        <button class="faq-question" onclick="toggleFaq(this)">
+            What do Low, Medium and High Risk mean?
+            <span class="faq-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+        </button>
+        <div class="faq-answer">
+            <p><strong>High Risk:</strong> probability of {{ high_cut }}% or above. <strong>Medium Risk:</strong> {{ low_cut }}% to {{ high_cut }}%. <strong>Low Risk:</strong> below {{ low_cut }}%. The High Risk cut-off is set low on purpose, so the system catches more struggling students, and some flagged students may turn out to be fine.</p>
+        </div>
+    </div>
+
+    <div class="faq-item">
+        <button class="faq-question" onclick="toggleFaq(this)">
+            How do the Dashboard filters work?
+            <span class="faq-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+        </button>
+        <div class="faq-answer">
+            <p>Use <strong>Overall</strong> to see every class and semester combined, <strong>Year</strong> or <strong>Semester</strong> to narrow it down, or <strong>Class</strong> to jump straight to one class's own dashboard, including its risk trend, student spread and gender breakdown.</p>
+        </div>
+    </div>
+
+    <div class="faq-item">
+        <button class="faq-question" onclick="toggleFaq(this)">
+            What does "Notify the student's academic advisor" do?
+            <span class="faq-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+        </button>
+        <div class="faq-answer">
+            <p>When a class's High-risk count rises, the Overview briefing offers to email each High-risk student's advisor using the advisor email from your uploaded file. You'll always be asked to confirm before anything is sent.</p>
+        </div>
+    </div>
+
+    <div class="faq-item">
+        <button class="faq-question" onclick="toggleFaq(this)">
+            Can I upload another class?
+            <span class="faq-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+        </button>
+        <div class="faq-answer">
+            <p>Yes. Each class you upload appears in the Overview's Classes list, grouped by semester, and in the Dashboard's Class filter. Upload the same class again under a new semester to see its risk trend over time.</p>
+        </div>
+    </div>
+
+    <div class="faq-item">
+        <button class="faq-question" onclick="toggleFaq(this)">
+            What happens to duplicate records?
+            <span class="faq-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+        </button>
+        <div class="faq-answer">
+            <p>EduHelp removes exact duplicate rows within a file during cleaning. The same class and semester can only be uploaded once; delete the existing one first if you want to replace it.</p>
+        </div>
+    </div>
+
+    <div class="faq-item">
+        <button class="faq-question" onclick="toggleFaq(this)">
+            What if my file is invalid?
+            <span class="faq-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+        </button>
+        <div class="faq-answer">
+            <p>Only Excel (.xlsx) files are accepted. Every required column must be present and filled in, including Student ID, Student Email, Advisor Email, and the Quiz/Test 1/Test 2 scores, with valid values such as sex as F or M and yes/no columns as yes or no. EduHelp shows a message saying what needs fixing.</p>
+        </div>
+    </div>
+</div>
+
+<script>
+    function toggleFaq(button) {
+        var item = button.closest('.faq-item');
+        var answer = item.querySelector('.faq-answer');
+        var isOpen = item.classList.contains('open');
+
+        document.querySelectorAll('.faq-item.open').forEach(function (openItem) {
+            if (openItem !== item) {
+                openItem.classList.remove('open');
+                openItem.querySelector('.faq-answer').style.maxHeight = null;
+            }
+        });
+
+        if (isOpen) {
+            item.classList.remove('open');
+            answer.style.maxHeight = null;
+        } else {
+            item.classList.add('open');
+            answer.style.maxHeight = answer.scrollHeight + 'px';
+        }
+    }
+</script>
+{% endblock %}

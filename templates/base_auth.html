@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>{% block title %}EduHelp{% endblock %}</title>
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,wght@0,400;0,600;1,400;1,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #faf8f4;
+            --card: #ffffff;
+            --ink: #1f1d1a;
+            --ink-muted: #6b6459;
+            --line: #e6e1d8;
+            --blue: #2f5aa8;
+            --red: #b8402f;
+            --red-tint: #fbeae7;
+            --serif: 'Source Serif 4', Georgia, serif;
+            --sans: 'Inter', Arial, sans-serif;
+        }
+        * { box-sizing: border-box; }
+        input, select, button, textarea { font-family: 'Inter', Arial, sans-serif; }
+
+        body {
+            font-family: var(--sans);
+            margin: 0;
+            min-height: 100vh;
+            background: var(--bg);
+            position: relative;
+        }
+
+        .top-logo {
+            position: absolute; top: 25px; left: 30px;
+            display: flex; align-items: center; gap: 10px; text-decoration: none;
+        }
+        .top-logo img { width: 38px; }
+        .top-logo span { font-family: var(--serif); font-style: italic; font-size: 19px; font-weight: 600; color: var(--ink); }
+
+        .auth-wrapper {
+            min-height: 100vh; display: flex; align-items: center; justify-content: center;
+            padding: 40px 20px;
+        }
+        .auth-box {
+            max-width: 420px;
+            width: 100%;
+            text-align: center;
+            padding: 20px;
+        }
+        .auth-icon {
+            display: flex; align-items: center; justify-content: center; margin: 0 auto 18px;
+        }
+        h1 { font-family: var(--serif); color: var(--ink); font-size: 26px; font-weight: 400; margin: 0 0 8px; }
+        .auth-subtitle { color: var(--ink-muted); font-size: 14px; margin-bottom: 28px; line-height: 1.5; }
+
+        .field-label {
+            display: block; text-align: left; font-size: 14px; font-weight: 600;
+            font-family: var(--serif); color: var(--ink); margin-bottom: 6px;
+        }
+        .input-icon-wrap { position: relative; margin-bottom: 16px; }
+        .input-icon-wrap span {
+            position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
+            font-size: 15px; color: var(--ink-muted); display: flex; align-items: center;
+        }
+        .input-icon-wrap input {
+            width: 100%; height: 48px; padding: 0 16px 0 44px; border-radius: 12px;
+            border: 1px solid var(--line); font-family: var(--sans);
+            font-size: 15px; background: var(--bg); text-align: left; color: var(--ink);
+        }
+        .input-icon-wrap input:focus { outline: none; border-color: var(--blue); background: var(--card); }
+
+        .form-row {
+            display: flex; justify-content: space-between; align-items: center;
+            font-size: 13px; margin-bottom: 20px;
+        }
+        .form-row label { display: flex; align-items: center; gap: 6px; color: var(--ink-muted); }
+        .form-row a { color: var(--blue); font-weight: 600; text-decoration: none; }
+        .auth-link { font-family: var(--serif); color: var(--blue); font-weight: 600; text-decoration: none; }
+        .auth-link:hover { text-decoration: underline; }
+
+        button, .btn {
+            background: var(--ink); color: var(--card); border: none;
+            height: 48px; border-radius: 12px; cursor: pointer;
+            font-size: 16px; font-weight: 600; font-family: var(--serif);
+            width: 100%;
+            transition: background 0.2s ease;
+        }
+        button:hover, .btn:hover { background: #33302a; }
+
+        .auth-footer { margin-top: 22px; font-size: 14px; color: var(--ink-muted); }
+        .auth-footer a { color: var(--blue); font-weight: 600; text-decoration: none; }
+
+        .trust-line {
+            margin-top: 18px; font-size: 12px; color: var(--ink-muted);
+        }
+
+        span.password-toggle {
+            position: absolute !important; left: auto !important; right: 16px !important; top: 50%; transform: translateY(-50%);
+            cursor: pointer; font-size: 13px; color: var(--ink-muted); user-select: none;
+        }
+    </style>
+</head>
+<body>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        <style>
+            .flash-title-success { margin-top: 0; font-family: var(--serif); font-size: 20px; font-weight: 600; color: #1e9e63; }
+            .flash-title-error { margin-top: 0; font-family: var(--serif); font-size: 20px; font-weight: 600; color: var(--red); display: flex; align-items: center; gap: 8px; }
+        </style>
+        <div id="flashModal" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); display:flex; align-items:center; justify-content:center; z-index:100;">
+            <div style="background:var(--card); border:1px solid var(--line); border-radius:14px; padding:28px; max-width:380px; width:90%; color:var(--ink);">
+                {% for category, message in messages %}
+        <h3 class="{{ 'flash-title-success' if category == 'success' else 'flash-title-error' }}">
+                    {% if category == 'success' %}✓ Success{% else %}<img src="{{ url_for('static', filename='icons/danger-icon.svg') }}" width="20" style="vertical-align:middle; margin-right:4px;"> Error{% endif %}
+        </h3>
+                <div style="background:{{ 'var(--red-tint)' if category != 'success' else 'transparent' }}; padding:{{ '12px 14px' if category != 'success' else '0' }}; border-radius:8px; margin-bottom:22px;">
+                    {% if "not yet registered" in message %}
+                    <p style="font-size:14px; color:var(--ink); line-height:1.5; margin:0;">This email is not yet registered. Please <a href="/register" style="color:var(--blue); font-weight:600; text-decoration:underline;">sign up</a>.</p>
+                    {% else %}
+                    <p style="font-size:14px; color:{{ 'var(--ink)' if category != 'success' else 'var(--ink-muted)' }}; line-height:1.5; margin:0;">{{ message }}</p>
+                    {% endif %}
+                </div>
+                {% endfor %}
+                <button onclick="document.getElementById('flashModal').style.display='none'" style="width:auto; padding:12px 24px;">Close</button>
+            </div>
+        </div>
+        {% endif %}
+    {% endwith %}
+
+
+    <div class="auth-wrapper">
+        <div class="auth-box">
+            {% block content %}{% endblock %}
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            var token = document.querySelector('meta[name="csrf-token"]').content;
+            document.querySelectorAll("form").forEach(function (f) {
+                if ((f.method || "").toLowerCase() !== "post") return;
+                if (f.querySelector('input[name="csrf_token"]')) return;
+                var i = document.createElement("input");
+                i.type = "hidden"; i.name = "csrf_token"; i.value = token;
+                f.appendChild(i);
+            });
+        })();
+    </script>
+</body>
+</html>

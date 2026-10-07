@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>{% block title %}EduHelp{% endblock %}</title>
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,wght@0,400;0,600;1,400;1,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script>
+        try {
+            if (localStorage.getItem("eduhelp-theme") === "dark") {
+                document.documentElement.setAttribute("data-theme", "dark");
+                Chart.defaults.color = "#e8e4dc";
+                Chart.defaults.borderColor = "rgba(232,228,220,0.15)";
+            }
+        } catch (e) {}
+    </script>
+    <style>
+        :root {
+            --bg: #faf8f4;
+            --card: #ffffff;
+            --ink: #1f1d1a;
+            --ink-muted:#6b6459;
+            --line: #e6e1d8;
+            --blue: #2f5aa8;
+            --blue-tint: #eaf0fb;
+            --amber:#a66f15;
+            --amber-tint: #fbf1e0;
+            --red: #b8402f;
+            --red-tint: #fbeae7;
+            --serif: 'Source Serif 4', Georgia, serif;
+            --sans: 'Inter', Arial, sans-serif;
+        }
+        * { box-sizing: border-box; }
+        body { font-family: var(--sans); margin: 0; background: var(--bg); color: var(--ink); }
+        input, select, button, textarea { font-family: var(--sans); }
+        a { color: inherit; }
+        .notif-item:hover { background: var(--blue-tint) !important; }
+        .notif-item:hover .notif-message { text-decoration: underline; }
+        .topnav { display: flex; align-items: center; justify-content: space-between; padding: 20px 40px; border-bottom: 1px solid var(--line); flex-wrap: wrap; gap: 12px; position: sticky; top: 0; background: var(--bg); z-index: 30; }
+        .topnav-left { display: flex; align-items: center; gap: 34px; flex-wrap: wrap; }
+        .brand { font-family: var(--serif); font-style: italic; font-size: 19px; font-weight: 600; text-decoration: none; color: var(--ink); }
+        .topnav-links { display: flex; gap: 26px; flex-wrap: wrap; }
+        .topnav-links a { font-size: 13px; font-weight: 600; text-decoration: none; color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.04em; padding-bottom: 4px; border-bottom: 2px solid transparent; display: inline-block; transition: transform 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+        .topnav-links a:hover { transform: translateY(-2px); border-bottom-color: var(--ink); color: var(--ink); }
+        .topnav-links a.active { color: var(--ink); border-bottom-color: var(--ink); }
+        .topnav-right { display: flex; align-items: center; gap: 18px; position: relative; }
+        .icon-btn { background: none; border: none; cursor: pointer; padding: 4px; color: var(--ink-muted); display: inline-flex; border-radius: 6px; }
+        .icon-btn:hover { color: var(--ink); background: none; }
+        .icon-btn:focus { outline: none; }
+        .search-wrap { display: flex; align-items: center; position: relative; }
+        .search-input {
+            width: 0; padding: 0; margin-right: 0; border: none; background: var(--card);
+            font-size: 13px; font-family: var(--sans); color: var(--ink);
+            border-radius: 999px; height: 32px; opacity: 0;
+            transition: width 0.25s ease, padding 0.25s ease, margin-right 0.25s ease, opacity 0.2s ease;
+        }
+        .search-wrap:hover .search-input,
+        .search-wrap.force-open .search-input {
+            width: 180px; padding: 0 14px; margin-right: 8px; opacity: 1;
+            border: 1px solid var(--line);
+        }
+        .search-input:focus { outline: none; border-color: var(--blue); }
+        .badge-dot { position: absolute; top: -4px; right: -6px; background: var(--red); color: white; border-radius: 999px; min-width: 15px; height: 15px; padding: 0 3px; font-size: 9px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+        .user-chip { display: flex; align-items: center; gap: 8px; font-family: var(--sans); font-size: 13px; font-weight: 600; cursor: pointer; position: relative; }
+        .user-chip:hover { text-decoration: underline !important; }
+a.link-arrow, button.link-arrow { font-family: var(--serif); font-size: 14px; font-weight: 600; font-style: italic; color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--ink); padding-bottom: 1px; display: inline-block; transition: transform 0.15s ease; background: none; cursor: pointer; }
+a.link-arrow:hover, button.link-arrow:hover { transform: translateY(-2px); }
+        .user-avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--blue-tint); color: var(--blue); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
+
+        .theme-switch, .theme-switch:hover { position: relative; width: 44px; height: 24px; padding: 0; border-radius: 999px; border: 1px solid var(--line); background: #f0ede6; cursor: pointer; }
+        .theme-switch .ts-knob { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #ffffff; color: var(--amber); box-shadow: 0 1px 3px rgba(0,0,0,0.25); display: flex; align-items: center; justify-content: center; transition: transform 0.2s ease; }
+        .theme-switch .ts-knob svg { width: 11px; height: 11px; }
+        .theme-switch .ts-moon { display: none; }
+        html[data-theme="dark"] .theme-switch, html[data-theme="dark"] .theme-switch:hover { background: #3a362e; border-color: #4a453b; }
+        html[data-theme="dark"] .theme-switch .ts-knob { transform: translateX(20px); color: #1f1d1a; }
+        html[data-theme="dark"] .theme-switch .ts-sun { display: none; }
+        html[data-theme="dark"] .theme-switch .ts-moon { display: block; }
+
+        .page { max-width: 1180px; margin: 0 auto; padding: 28px 40px 50px; animation: pageFadeIn 0.35s ease; }
+
+        @keyframes pageFadeIn {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .section { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); }
+        .section-num { font-family: var(--serif); font-size: 13px; color: var(--ink-muted); }
+        .section-title { font-family: var(--serif); font-size: 20px; font-weight: 600; margin: 4px 0 2px; }
+        .section-sub { font-size: 13px; color: var(--ink-muted); margin: 0 0 20px; }
+
+        .risk-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; padding: 2px 8px; border-radius: 999px; }
+        .risk-tag .dot { width: 6px; height: 6px; border-radius: 50%; }
+        .risk-tag.high { background: var(--red-tint); color: var(--red); }
+        .risk-tag.high .dot { background: var(--red); }
+        .risk-tag.medium { background: var(--amber-tint); color: var(--amber); }
+        .risk-tag.medium .dot { background: var(--amber); }
+        .risk-tag.low { background: var(--blue-tint); color: var(--blue); }
+        .risk-tag.low .dot { background: var(--blue); }
+
+        button, .btn { background: var(--ink); color: white; border: none; padding: 10px 20px; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: 600; font-family: var(--sans); }
+        button:hover, .btn:hover { background: #33302a; text-decoration: underline; }
+        .link-hover-underline:hover { text-decoration: underline !important; }
+
+html[data-theme="dark"] { --bg:#17150f; --card:#201d17; --ink:#f2efe8; --ink-muted:#a39d8d; --line:#38342a; --blue-tint:#1c2a44; --amber:#d9a73f; --amber-tint:#3a2c14; --red-tint:#3a1e18; }
+        html[data-theme="dark"] body { color-scheme: dark; }
+        html[data-theme="dark"] .theme-icon { filter: invert(1) brightness(1.8); }
+    </style>
+</head>
+<body>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        <style>
+            .flash-title-success { margin-top: 0; font-family: var(--serif); font-size: 20px; font-weight: 600; color: #1e9e63; }
+            .flash-title-warning { margin-top: 0; font-family: var(--serif); font-size: 20px; font-weight: 600; color: var(--amber); }
+            .flash-title-error { margin-top: 0; font-family: var(--serif); font-size: 20px; font-weight: 600; color: var(--red); }
+        </style>
+        <div id="flashModal" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); display:flex; align-items:center; justify-content:center; z-index:100;">
+            <div style="background:var(--card); border:1px solid var(--line); border-radius:14px; padding:28px; max-width:380px; width:100%; color:var(--ink);">
+                {% for category, message in messages %}
+                <h3 class="{{ 'flash-title-success' if category == 'success' else 'flash-title-warning' if category == 'warning' else 'flash-title-error' }}">
+                    {{ '✓ Success' if category == 'success' else '⚠ Warning' if category == 'warning' else '⚠ Error' }}
+                </h3>
+                <p style="font-size:14px; color:var(--ink-muted); line-height:1.5; margin-bottom:22px;">{{ message }}</p>
+                {% endfor %}
+                <button onclick="document.getElementById('flashModal').style.display='none'" style="background:var(--ink); color:var(--card); border:none; padding:12px 24px; border-radius:8px; font-weight:600; font-size:14px; cursor:pointer; width:auto;">Close</button>
+            </div>
+        </div>
+        {% endif %}
+    {% endwith %}
+
+    <div class="topnav">
+        <div class="topnav-left">
+            <a href="/" class="brand">EduHelp</a>
+            <div class="topnav-links">
+                <a href="/" class="{{ 'active' if request.endpoint == 'home' }}">Overview</a>
+                <a href="/dashboard" class="{{ 'active' if request.endpoint == 'dashboard_page' }}">Dashboard</a>
+                <a href="/students" class="{{ 'active' if request.endpoint == 'students_page' }}">Students</a>
+                <a href="/import" class="{{ 'active' if request.endpoint == 'import_page' }}">Import</a>
+                <a href="/settings" class="{{ 'active' if request.endpoint == 'settings_page' or request.endpoint == 'model_performance_page' or request.endpoint == 'security_log' }}">Settings</a>
+                <a href="/help" class="{{ 'active' if request.endpoint == 'help_page' }}">Help</a>
+            </div>
+        </div>
+        <div class="topnav-right">
+            <div class="search-wrap" id="searchWrap">
+                <input type="text" class="search-input" id="searchInput" placeholder="Search students..." autocomplete="off">
+    <button class="icon-btn" title="Search" aria-label="Search" type="button" id="searchToggle">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+    </button>
+            </div>
+            <button type="button" onclick="toggleNotifications()" class="icon-btn" aria-label="Notifications{% if unread_notification_count > 0 %}, {{ unread_notification_count }} unread{% endif %}" style="position:relative; cursor:pointer; background:none; border:none; padding:0;">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+    {% if unread_notification_count > 0 %}<span class="badge-dot" id="notifBadge">{{ unread_notification_count if unread_notification_count <= 9 else '9+' }}</span>{% endif %}
+            </button>
+            <div id="notifDropdown" style="display:none; position:absolute; top:36px; right:110px; background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,0.12); width:320px; z-index:20;">
+                <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line);">
+                    <span style="font-size:14px; font-weight:700; color:var(--ink);">Notifications</span>
+                    <a href="#" id="markAllRead" style="font-size:12px; color:var(--blue); text-decoration:none; font-weight:600;">Mark all read</a>
+                </div>
+                <div id="notifList" style="max-height:320px; overflow-y:auto;">
+                    {% if notifications %}
+                        {% for n in notifications %}
+                        {% set cat = n.icon %}
+                        {% if n.link_url %}
+                        <a href="{{ n.link_url }}" class="notif-item" style="display:flex; gap:10px; padding:12px 16px; border-bottom:1px solid var(--line); text-decoration:none; color:inherit; {{ 'background:var(--blue-tint);' if not n.is_read }}">
+                        {% else %}
+                        <div class="notif-item" style="display:flex; gap:10px; padding:12px 16px; border-bottom:1px solid var(--line); {{ 'background:var(--blue-tint);' if not n.is_read }}">
+                        {% endif %}
+                            <span style="width:22px; height:22px; border-radius:50%; flex-shrink:0; display:flex; align-items:center; justify-content:center;
+                                {% if cat == 'high_risk' %}background:var(--red-tint); color:var(--red);
+                                {% elif cat == 'warning' %}background:var(--amber-tint); color:var(--amber);
+                                {% elif cat == 'improvement' %}background:var(--blue-tint); color:var(--blue);
+                                {% elif cat == 'upload' %}background:var(--amber-tint); color:var(--amber);
+                                {% elif cat == 'delete' %}background:var(--red-tint); color:var(--red);
+                                {% elif cat == 'email' %}background:var(--blue-tint); color:var(--blue);
+                                {% else %}background:var(--line); color:var(--ink-muted);{% endif %}">
+                                {% if cat == 'high_risk' %}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                                {% elif cat == 'warning' %}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                                {% elif cat == 'improvement' %}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/></svg>
+                                {% elif cat == 'delete' %}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                                {% else %}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                                {% endif %}
+                            </span>
+                            <div style="flex:1; min-width:0;">
+                                <div class="notif-message" style="font-size:13px; color:var(--ink); line-height:1.4;">{{ n.message }}</div>
+                            </div>
+                        {% if n.link_url %}</a>{% else %}</div>{% endif %}
+                        {% endfor %}
+                    {% else %}
+                        <div style="padding:16px; font-size:13px; color:var(--ink-muted); text-align:center;">No notifications yet.</div>
+                    {% endif %}
+                </div>
+            </div>
+<button type="button" id="themeToggle" class="theme-switch" title="Switch light/dark mode" aria-label="Switch between light and dark mode">
+    <span class="ts-knob">
+        <svg class="ts-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        <svg class="ts-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+    </span>
+</button>
+<a href="/settings#profile" class="user-chip" style="text-decoration:none; color:inherit;">
+    <span class="user-avatar">{{ session.get('user_name', 'G')[0]|upper }}</span>
+    {{ session.get('user_name', 'Guest') }}
+</a>
+<button type="button" onclick="document.getElementById('logoutConfirmModal').style.display='flex'" title="Logout" aria-label="Log out" class="icon-btn" style="color:var(--ink-muted); cursor:pointer; background:none; border:none; padding:0;">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                    <polyline points="16 17 21 12 16 7"/>
+                    <line x1="21" y1="12" x2="9" y2="12"/>
+                </svg>
+            </button>
+        </div>
+    </div>
+
+    <div class="page">
+        {% block content %}{% endblock %}
+    </div>
+
+    <script>
+        (function () {
+            var wrap = document.getElementById("searchWrap");
+            var toggleBtn = document.getElementById("searchToggle");
+            var input = document.getElementById("searchInput");
+
+            toggleBtn.addEventListener("click", function () {
+                wrap.classList.add("force-open");
+                input.focus();
+            });
+
+            input.addEventListener("focus", function () {
+                wrap.classList.add("force-open");
+            });
+
+            input.addEventListener("blur", function () {
+                if (!input.value.trim()) {
+                    wrap.classList.remove("force-open");
+                }
+            });
+
+            input.addEventListener("keydown", function (e) {
+                if (e.key === "Enter" && input.value.trim()) {
+                    window.location.href = "/students?search=" + encodeURIComponent(input.value.trim());
+                }
+                if (e.key === "Escape") {
+                    input.value = "";
+                    wrap.classList.remove("force-open");
+                    input.blur();
+                }
+            });
+        })();
+
+        document.getElementById("markAllRead").addEventListener("click", function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            var token = document.querySelector('meta[name="csrf-token"]').content;
+            fetch("/notifications/mark-read", {
+                method: "POST",
+                headers: { "X-CSRFToken": token }
+            }).then(function (res) { return res.json(); })
+              .then(function (data) {
+                  if (data.success) {
+                      document.querySelectorAll(".notif-item").forEach(function (item) {
+                          item.style.background = "transparent";
+                      });
+                      var badge = document.getElementById("notifBadge");
+                      if (badge) badge.remove();
+                  }
+              });
+        });
+
+        function toggleNotifications() {
+            var d = document.getElementById("notifDropdown");
+            d.style.display = d.style.display === "none" ? "block" : "none";
+        }
+        document.addEventListener("click", function (e) {
+            if (!e.target.closest('[onclick="toggleNotifications()"]') && !e.target.closest("#notifDropdown")) {
+                var n = document.getElementById("notifDropdown"); if (n) n.style.display = "none";
+            }
+        });
+        (function () {
+            var btn = document.getElementById("themeToggle");
+            btn.addEventListener("click", function () {
+                var root = document.documentElement;
+                var goingDark = root.getAttribute("data-theme") !== "dark";
+                if (goingDark) { root.setAttribute("data-theme", "dark"); } else { root.removeAttribute("data-theme"); }
+                try { localStorage.setItem("eduhelp-theme", goingDark ? "dark" : "light"); } catch (e) {}
+                if (document.querySelector("canvas")) { location.reload(); }
+            });
+        })();
+        (function () {
+            var meta = document.querySelector('meta[name="csrf-token"]');
+            if (!meta) return;
+            var token = meta.content;
+            document.querySelectorAll("form").forEach(function (f) {
+                if ((f.method || "").toLowerCase() !== "post") return;
+                if (f.querySelector('input[name="csrf_token"]')) return;
+                var i = document.createElement("input");
+                i.type = "hidden"; i.name = "csrf_token"; i.value = token;
+                f.appendChild(i);
+            });
+        })();
+    </script>
+
+<script>
+    document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") {
+            var modals = ["deleteConfirmModal", "logoutConfirmModal", "flashModal"];
+            modals.forEach(function (id) {
+                var el = document.getElementById(id);
+                if (el && el.style.display !== "none") {
+                    el.style.display = "none";
+                }
+            });
+        }
+    });
+</script>
+
+<div id="logoutConfirmModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); align-items:center; justify-content:center; z-index:150;">
+    <div style="background:var(--card); border:1px solid var(--line); border-radius:14px; padding:28px; max-width:360px; width:100%; text-align:center;">
+        <h3 style="margin-top:0; font-family:var(--serif); font-size:18px;">Log out?</h3>
+        <p style="color:var(--ink-muted); font-size:14px; margin-bottom:22px;">Are you sure you want to log out of EduHelp?</p>
+        <div style="display:flex; gap:10px; justify-content:center;">
+            <a href="/logout" style="background:var(--red); color:white; text-decoration:none; padding:10px 20px; border-radius:8px; font-weight:600; font-size:14px;">Yes, Log Out</a>
+            <button type="button" onclick="document.getElementById('logoutConfirmModal').style.display='none'" style="background:none; color:var(--ink); border:1px solid var(--line); padding:10px 20px; border-radius:8px; font-weight:600; cursor:pointer;">Cancel</button>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

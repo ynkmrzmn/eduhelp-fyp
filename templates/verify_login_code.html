@@ -1,0 +1,73 @@
+{% extends "base_auth.html" %}
+
+{% block title %}Verify Login - EduHelp{% endblock %}
+
+{% block content %}
+    <h1>Enter Verification Code</h1>
+    <p class="auth-subtitle">We've sent a 6-digit code to your email. Enter it below to continue.</p>
+
+    <form method="POST" action="/verify-login-code" id="codeForm">
+        <div style="display:flex; gap:8px; justify-content:center; margin-bottom:24px;">
+            <input type="text" class="code-box" maxlength="1" inputmode="numeric" autofocus>
+            <input type="text" class="code-box" maxlength="1" inputmode="numeric">
+            <input type="text" class="code-box" maxlength="1" inputmode="numeric">
+            <input type="text" class="code-box" maxlength="1" inputmode="numeric">
+            <input type="text" class="code-box" maxlength="1" inputmode="numeric">
+            <input type="text" class="code-box" maxlength="1" inputmode="numeric">
+        </div>
+        <input type="hidden" name="code" id="fullCode">
+
+        <button type="submit">Verify</button>
+    </form>
+
+    <p class="auth-footer"><a href="/login">Back to Login</a></p>
+
+    <style>
+        .code-box {
+            width: 46px; height: 54px; text-align: center; font-size: 22px; font-weight: 700;
+            border-radius: 10px; border: 1px solid #e2e5ee; background: #f7f8fa;
+        }
+        .code-box:focus { outline: none; border-color: var(--accent); background: white; }
+    </style>
+
+    <script>
+        const boxes = document.querySelectorAll(".code-box");
+        const fullCodeInput = document.getElementById("fullCode");
+        const form = document.getElementById("codeForm");
+
+        boxes.forEach((box, index) => {
+            box.addEventListener("input", () => {
+                box.value = box.value.replace(/[^0-9]/g, "");
+                if (box.value.length === 1 && index < boxes.length - 1) {
+                    boxes[index + 1].focus();
+                }
+                updateFullCode();
+            });
+
+            box.addEventListener("keydown", (e) => {
+                if (e.key === "Backspace" && box.value === "" && index > 0) {
+                    boxes[index - 1].focus();
+                }
+            });
+
+            box.addEventListener("paste", (e) => {
+                e.preventDefault();
+                const pasted = (e.clipboardData || window.clipboardData).getData("text").replace(/[^0-9]/g, "");
+                pasted.split("").forEach((digit, i) => {
+                    if (boxes[i]) boxes[i].value = digit;
+                });
+                updateFullCode();
+                const lastFilled = Math.min(pasted.length, boxes.length) - 1;
+                if (lastFilled >= 0) boxes[lastFilled].focus();
+            });
+        });
+
+        function updateFullCode() {
+            fullCodeInput.value = Array.from(boxes).map(b => b.value).join("");
+        }
+
+        form.addEventListener("submit", () => {
+            updateFullCode();
+        });
+    </script>
+{% endblock %}

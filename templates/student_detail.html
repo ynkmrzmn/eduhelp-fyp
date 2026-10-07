@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+
+{% block title %}Student {{ student.student_id }} - EduHelp{% endblock %}
+
+{% block content %}
+    <style>
+        .risk-banner {
+            padding: 20px;
+            border-radius: 10px;
+            color: white;
+            font-size: 20px;
+            font-family: var(--serif);
+            margin-bottom: 20px;
+        }
+        .risk-Low { background: #27ae60; }
+        .risk-Medium { background: #e67e22; }
+        .risk-High { background: #e74c3c; }
+        .data-card-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 20px; }
+        .data-card {
+            background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px;
+            display: flex; justify-content: space-between; align-items: flex-start;
+        }
+        .data-card-label { font-size: 13px; color: var(--ink-muted); margin-bottom: 6px; }
+        .data-card-value { font-family: var(--serif); font-size: 22px; font-weight: 600; color: var(--ink); }
+        .data-card-icon { opacity: 0.7; }
+    </style>
+
+    <h1 style="font-family:var(--serif); font-size:28px; font-weight:400; margin:0 0 4px;">Student {{ student.student_id }} &mdash; Profile</h1>
+    <p style="color:var(--ink-muted); font-size:14px; margin:0 0 20px;">Class: <strong style="color:var(--ink);">{{ class_name }}</strong></p>
+
+    <div class="risk-banner risk-{{ student.risk_tier }}">
+        Risk Status: {{ student.risk_tier }} Risk ({{ "%.0f"|format(student.risk_probability * 100) }}% probability)
+    </div>
+
+    {% if progress|length > 1 %}
+    <div style="background:var(--card); border:1px solid var(--line); border-radius:16px; padding:25px; margin-bottom:20px;">
+        <h3 style="font-family:var(--serif); margin-top:0; font-size:18px; font-weight:600;">Progress Across Semesters</h3>
+        <canvas id="studentProgressChart" style="max-height:180px;"
+            data-labels="{{ progress | map(attribute='semester') | list | tojson | forceescape }}"
+            data-percentages="{{ progress | map(attribute='risk_probability') | list | tojson | forceescape }}">
+        </canvas>
+    </div>
+
+    <script>
+        const progCtx = document.getElementById('studentProgressChart');
+        if (progCtx) {
+            const labels = JSON.parse(progCtx.getAttribute('data-labels'));
+            const rawPercentages = JSON.parse(progCtx.getAttribute('data-percentages'));
+            const percentages = rawPercentages.map(p => Math.round(p * 100));
+
+            new Chart(progCtx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Risk Probability %',
+                        data: percentages,
+                        borderColor: '#b8402f',
+                        backgroundColor: 'rgba(184, 64, 47, 0.1)',
+                        fill: true,
+                        tension: 0.3,
+                        pointBackgroundColor: '#b8402f',
+                        pointRadius: 5,
+                    }]
+                },
+                options: {
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: { y: { beginAtZero: true, max: 100, ticks: { callback: v => v + '%' } } }
+                }
+            });
+        }
+    </script>
+    {% endif %}
+
+    <div class="data-card-grid">
+        <div class="data-card">
+            <div>
+                <div class="data-card-label">Study Time (1=low, 4=high)</div>
+                <div class="data-card-value">{{ student.activities }}</div>
+            </div>
+            <div class="data-card-icon"><img src="{{ url_for('static', filename='icons/studytime-icon.svg') }}" width="22"></div>
+        </div>
+        <div class="data-card">
+            <div>
+                <div class="data-card-label">Past Class Failures</div>
+                <div class="data-card-value">{{ student.failures }}</div>
+            </div>
+            <div class="data-card-icon"><img src="{{ url_for('static', filename='icons/pastfailure-icon.svg') }}" width="22"></div>
+        </div>
+        <div class="data-card">
+            <div>
+                <div class="data-card-label">Absences</div>
+                <div class="data-card-value">{{ student.absences }}</div>
+            </div>
+            <div class="data-card-icon"><img src="{{ url_for('static', filename='icons/absence-icon.svg') }}" width="22"></div>
+        </div>
+        <div class="data-card">
+            <div>
+                <div class="data-card-label">Activities</div>
+                <div class="data-card-value">{{ "Yes" if student.schoolsup == 1 else "No" }}</div>
+            </div>
+            <div class="data-card-icon"><img src="{{ url_for('static', filename='icons/schoolsupport-icon.svg') }}" width="22"></div>
+        </div>
+        <div class="data-card">
+            <div>
+                <div class="data-card-label">Family Support</div>
+                <div class="data-card-value">{{ "Yes" if student.famsup == 1 else "No" }}</div>
+            </div>
+            <div class="data-card-icon"><img src="{{ url_for('static', filename='icons/familysupport-icon.svg') }}" width="22"></div>
+        </div>
+        <div class="data-card">
+            <div>
+                <div class="data-card-label">Internet Access</div>
+                <div class="data-card-value">{{ "Yes" if student.internet == 1 else "No" }}</div>
+            </div>
+            <div class="data-card-icon"><img src="{{ url_for('static', filename='icons/internet-icon.svg') }}" width="22"></div>
+        </div>
+        <div class="data-card">
+            <div>
+                <div class="data-card-label">Wants Higher Education</div>
+                <div class="data-card-value">{{ "Yes" if student.higher == 1 else "No" }}</div>
+            </div>
+            <div class="data-card-icon"><img src="{{ url_for('static', filename='icons/highedu-icon.svg') }}" width="22"></div>
+        </div>
+        <div class="data-card">
+            <div>
+                <div class="data-card-label">Mother's Education (0-4)</div>
+                <div class="data-card-value">{{ student.Medu }}</div>
+            </div>
+            <div class="data-card-icon"><img src="{{ url_for('static', filename='icons/mother-icon.svg') }}" width="20"></div>
+        </div>
+        <div class="data-card">
+            <div>
+                <div class="data-card-label">Father's Education (0-4)</div>
+                <div class="data-card-value">{{ student.Fedu }}</div>
+            </div>
+            <div class="data-card-icon"><img src="{{ url_for('static', filename='icons/father-icon.svg') }}" width="17"></div>
+        </div>
+    </div>
+<div style="margin-top:28px; padding-top:20px; border-top:1px solid var(--line);">
+<button type="button" onclick="document.getElementById('editStudentForm').style.display = document.getElementById('editStudentForm').style.display === 'none' ? 'block' : 'none';" style="background:var(--card); color:var(--ink); border:1px solid var(--line); padding:10px 20px; border-radius:8px; font-weight:600; cursor:pointer;">
+    Edit Record
+</button>
+<a href="/student/{{ class_name }}/{{ student.student_id }}/export-pdf" style="display:inline-block; background:var(--blue); color:white; text-decoration:none; padding:10px 20px; border-radius:8px; font-weight:600; margin-left:10px;">
+    Export PDF Report
+</a>
+
+    <div id="editStudentForm" style="display:none; margin-top:16px; max-width:420px;">
+        <form method="POST" action="/student/{{ class_name }}/{{ student.student_id }}/edit">
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:14px;">
+                <div>
+                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Absences</label>
+                    <input type="number" name="absences" value="{{ student.absences }}" min="0" max="365" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                </div>
+                <div>
+                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Failures</label>
+                    <input type="number" name="failures" value="{{ student.failures }}" min="0" max="10" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                </div>
+                <div>
+                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Study Time (1-4)</label>
+                    <select name="activities" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+    <option value="yes" {% if student.activities == 1 %}selected{% endif %}>Yes</option>
+    <option value="no" {% if student.activities == 0 %}selected{% endif %}>No</option>
+                    </select>
+                </div>
+                <div>
+                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Quiz Score (0-20)</label>
+                    <input type="number" name="quiz" value="{{ student.quiz }}" min="0" max="20" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                </div>
+                <div>
+                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Activities</label>
+                    <select name="schoolsup" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                        <option value="yes" {% if student.schoolsup == 1 %}selected{% endif %}>Yes</option>
+                        <option value="no" {% if student.schoolsup == 0 %}selected{% endif %}>No</option>
+                    </select>
+                </div>
+                <div>
+                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Family Support</label>
+                    <select name="famsup" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                        <option value="yes" {% if student.famsup == 1 %}selected{% endif %}>Yes</option>
+                        <option value="no" {% if student.famsup == 0 %}selected{% endif %}>No</option>
+                    </select>
+                </div>
+            </div>
+            <p style="font-size:12px; color:var(--ink-muted); margin-bottom:14px;">Changing these values will recalculate this student's risk prediction, and the class's overall risk counts if the risk tier changes.</p>
+            <button type="submit" style="background:var(--ink); color:var(--card); border:none; padding:10px 24px; border-radius:8px; font-weight:600; cursor:pointer;">Save Changes</button>
+        </form>
+    </div>
+</div>
+
+<a href="/students?class={{ class_name }}" style="display:inline-block; margin-top:20px; color:var(--blue); text-decoration:none; font-weight:600; font-size:14px;">&larr; Back to Student Table</a>
+{% endblock %}

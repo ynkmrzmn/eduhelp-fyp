@@ -1,0 +1,326 @@
+{% extends "base.html" %}
+
+{% block title %}Import Student Data - EduHelp{% endblock %}
+
+{% block content %}
+    {% with messages = get_flashed_messages(with_categories=True) %}
+        {% if messages %}
+        <div id="errorModal" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); display:flex; align-items:center; justify-content:center; z-index:100;">
+            <div style="background:var(--card); border-radius:10px; padding:25px; max-width:400px; box-shadow:0 4px 20px rgba(0,0,0,0.2);">
+                {% set is_success = messages | selectattr("0", "equalto", "success") | list | length > 0 %}
+                <h3 style="margin-top:0; color:{{ 'var(--blue)' if is_success else 'var(--red)' }};">{{ '✓ Success' if is_success else '⚠ Upload Error' }}</h3>
+                {% for category, message in messages %}
+                <p style="font-size:14px; color:var(--ink-muted);">{{ message }}</p>
+                {% endfor %}
+                <button onclick="document.getElementById('errorModal').style.display='none'" style="margin-top:10px; background:var(--ink); color:var(--card); border:none; padding:10px 20px; border-radius:8px; font-weight:600; cursor:pointer;">Close</button>
+            </div>
+        </div>
+        {% endif %}
+    {% endwith %}
+
+    <h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">Import Student Data</h1>
+    <p style="color:var(--ink-muted); font-size:14px; margin:0 0 24px;">Upload a class file to predict each student's risk.</p>
+
+    <div style="display:grid; grid-template-columns:2fr 1fr; gap:40px; align-items:stretch;">
+
+        <div style="padding-right:20px; border-right:1px solid var(--line);">
+            <div style="margin-bottom:16px;">
+                <h3 style="font-family:var(--serif); margin:0; font-size:18px; font-weight:600;">1. Set Import Details</h3>
+            </div>
+
+<form action="/upload" method="POST" enctype="multipart/form-data">
+                <div style="margin-bottom:28px;">
+<div style="display:grid; grid-template-columns:1.2fr 1fr 0.8fr 0.8fr; gap:14px;">
+    <div>
+        <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Class Name</label>
+        <input type="text" name="class_name" placeholder="e.g. Form 5A" required class="import-input" style="margin-top:0;">
+    </div>
+<div>
+    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Subject</label>
+    <input type="text" name="subject" list="subjectList" placeholder="Select or type a new subject" required class="import-input" style="margin-top:0;" autocomplete="off">
+    <datalist id="subjectList">
+        {% for subj in subject_options %}
+        <option value="{{ subj }}">
+        {% endfor %}
+    </datalist>
+</div>
+                        <div>
+                            <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Month</label>
+                            <select name="semester_month" required class="import-input" style="margin-top:0;">
+                                <option value="">-- Month --</option>
+                                <option value="January">January</option>
+                                <option value="February">February</option>
+                                <option value="March">March</option>
+                                <option value="April">April</option>
+                                <option value="May">May</option>
+                                <option value="June">June</option>
+                                <option value="July">July</option>
+                                <option value="August">August</option>
+                                <option value="September">September</option>
+                                <option value="October">October</option>
+                                <option value="November">November</option>
+                                <option value="December">December</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Year</label>
+                            <select name="semester_year" required class="import-input" style="margin-top:0;">
+                                <option value="">-- Year --</option>
+                                <option value="2021">2021</option>
+                                <option value="2022">2022</option>
+                                <option value="2023">2023</option>
+                                <option value="2024">2024</option>
+                                <option value="2025">2025</option>
+                                <option value="2026">2026</option>
+                                <option value="2027">2027</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="margin-bottom:16px;">
+                    <h3 style="font-family:var(--serif); margin:0; font-size:18px; font-weight:600;">2. Upload Your File</h3>
+                    <p style="margin:2px 0 0; color:var(--ink-muted); font-size:13px;">Supported format: Excel (.xlsx)</p>
+                </div>
+
+                <div id="dropZone" style="border:2px dashed var(--line); border-radius:14px; padding:50px 20px; text-align:center; background:var(--bg); cursor:pointer;">
+                    <div style="margin-bottom:10px;"><img src="{{ url_for('static', filename='icons/cloud-icon.svg') }}" width="40" class="theme-icon"></div>
+                    <p style="font-weight:600; margin:0 0 4px;">Drag and drop your file here</p>
+                    <p style="color:var(--ink-muted); font-size:13px; margin:0 0 14px;">or</p>
+                    <button type="button" onclick="document.getElementById('fileInput').click()" style="width:auto; padding:10px 24px; background:var(--ink); color:var(--card); border:none; border-radius:8px; font-weight:600; cursor:pointer;">Choose File</button>
+                    <input type="file" id="fileInput" name="csv_file" accept=".xlsx" required style="display:none;">
+                    <p id="fileNameDisplay" style="color:var(--ink-muted); font-size:13px; margin-top:14px;">No file chosen</p>
+                </div>
+
+                <label style="display:flex; align-items:flex-start; gap:10px; font-size:13px; margin-top:20px; cursor:pointer;">
+                    <input type="checkbox" name="consent" required style="margin-top:3px;">
+                    <span style="color:var(--ink-muted);">I confirm I am authorised to upload this student data, and that it will be used only to support students' academic progress.</span>
+                </label>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-top:16px; background:var(--blue-tint); border-radius:12px; padding:14px 18px; gap:16px;">
+                    <p style="font-size:13px; color:var(--ink); margin:0;">
+                        Make sure your file follows the correct format and contains the required columns for accurate analysis.
+                    </p>
+                    <button type="submit" style="width:auto; padding:12px 24px; background:var(--ink); color:var(--card); border:none; border-radius:8px; font-weight:600; cursor:pointer; white-space:nowrap;">Upload & Analyze →</button>
+                </div>
+
+            </form>
+
+        <div id="replaceConfirmModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); align-items:center; justify-content:center; z-index:200;">
+    <div style="background:var(--card); border-radius:14px; padding:28px; max-width:420px; width:100%;">
+        <h3 style="margin-top:0; font-family:var(--serif);">Replace existing class?</h3>
+        <p id="replaceConfirmText" style="color:var(--ink-muted); font-size:14px; line-height:1.6;"></p>
+        <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:20px;">
+            <button type="button" onclick="document.getElementById('replaceConfirmModal').style.display='none'" style="background:none; color:var(--ink); border:1px solid var(--line); padding:10px 20px; border-radius:8px; font-weight:600; cursor:pointer;">Cancel</button>
+            <button type="button" onclick="confirmReplaceAndSubmit()" style="background:var(--red); color:white; border:none; padding:10px 20px; border-radius:8px; font-weight:600; cursor:pointer;">Yes, Replace</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const uploadForm = document.querySelector('form[action="/upload"]');
+
+    uploadForm.addEventListener("submit", function (e) {
+        if (uploadForm.dataset.confirmed === "1") {
+            showProcessing();
+            return; // already confirmed, let it submit for real — now show the processing overlay
+        }
+        e.preventDefault();
+
+        const formData = new FormData(uploadForm);
+        const checkData = new URLSearchParams();
+        checkData.append("class_name", formData.get("class_name"));
+        checkData.append("subject", formData.get("subject"));
+        checkData.append("semester_month", formData.get("semester_month"));
+        checkData.append("semester_year", formData.get("semester_year"));
+
+        fetch("/check-class-exists", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/x-www-form-urlencoded",
+                "X-CSRFToken": document.querySelector('meta[name="csrf-token"]').content,
+            },
+            body: checkData,
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.exists) {
+                document.getElementById("replaceConfirmText").textContent =
+                    `You've already uploaded "${formData.get("class_name")}" for ${formData.get("semester_month")} ${formData.get("semester_year")} (${formData.get("subject")}) — ${data.total_students} students. Uploading again will REPLACE the old data completely. Continue?`;
+                document.getElementById("replaceConfirmModal").style.display = "flex";
+            } else if (data.similar_name) {
+                document.getElementById("replaceConfirmText").textContent =
+                    `A similarly-named class "${data.similar_name}" already exists for this subject and semester. Did you mean to upload under that name instead? If not, this will create a new, separate class.`;
+                document.getElementById("replaceConfirmModal").style.display = "flex";
+            } else {
+                uploadForm.dataset.confirmed = "1";
+                uploadForm.requestSubmit();
+            }
+        })
+        .catch(() => {
+            // If the check itself fails, fall back to letting the normal upload flow handle it
+            uploadForm.dataset.confirmed = "1";
+            uploadForm.requestSubmit();
+        });
+    });
+
+    function confirmReplaceAndSubmit() {
+        document.getElementById("replaceConfirmModal").style.display = "none";
+
+        const hiddenInput = document.createElement("input");
+        hiddenInput.type = "hidden";
+        hiddenInput.name = "confirm_replace";
+        hiddenInput.value = "1";
+        uploadForm.appendChild(hiddenInput);
+
+        uploadForm.dataset.confirmed = "1";
+        uploadForm.requestSubmit();
+    }
+</script>
+
+        </div>
+        <div style="display:flex; flex-direction:column;">
+            <div style="margin-bottom:32px;">
+                <h3 style="font-family:var(--serif); margin:0; font-size:18px; font-weight:600;">Before You Upload</h3>
+            </div>
+            <div style="display:flex; align-items:flex-start; gap:14px; margin-bottom:32px;">
+                <span><img src="{{ url_for('static', filename='icons/check-icon.svg') }}" width="20" class="theme-icon"></span>
+                <p style="font-size:13px; margin:0; color:var(--ink); line-height:1.5;">Ensure your file is in Excel format (.xlsx).</p>
+            </div>
+            <div style="display:flex; align-items:flex-start; gap:14px; margin-bottom:32px;">
+                <span><img src="{{ url_for('static', filename='icons/check-icon.svg') }}" width="20" class="theme-icon"></span>
+                <div style="font-size:13px; color:var(--ink); line-height:1.5;">
+                    <p style="margin:0 0 6px;">Include all required columns:</p>
+                    <ul style="margin:0; padding-left:18px;">
+                        <li>Student ID</li>
+                        <li>Demographic and background details</li>
+                        <li>Quiz, Test 1 and Test 2 scores</li>
+                        <li>Student email and advisor email</li>
+                    </ul>
+                </div>
+            </div>
+            <div style="display:flex; align-items:flex-start; gap:14px; margin-bottom:40px;">
+                <span><img src="{{ url_for('static', filename='icons/check-icon.svg') }}" width="20" class="theme-icon"></span>
+                <p style="font-size:13px; margin:0; color:var(--ink); line-height:1.5;">Check that the data is accurate and up to date.</p>
+            </div>
+
+            <hr style="border:none; border-top:1px solid var(--line); margin:0 0 40px;">
+
+            <div style="display:flex; align-items:flex-start; gap:14px; margin-bottom:24px;">
+                <span><img src="{{ url_for('static', filename='icons/help-icon.svg') }}" width="20" class="theme-icon"></span>
+                <div>
+                    <p style="font-size:14px; font-weight:600; margin:0 0 6px;">Need Help?</p>
+                    <p style="font-size:12px; color:var(--ink-muted); margin:0; line-height:1.5;">Download our sample template to see the correct format and column structure.</p>
+                </div>
+            </div>
+            <a href="/download-template" class="link-hover-underline" style="display:flex; align-items:center; justify-content:center; gap:8px; text-decoration:none; background:var(--card); color:var(--ink); border:1px solid var(--line); padding:14px; font-size:13px; margin-top:auto; border-radius:8px; font-weight:600;">
+                <img src="{{ url_for('static', filename='icons/download-icon.svg') }}" width="18" class="theme-icon"> Download Template
+            </a>
+        </div>
+    </div>
+
+    <div id="processingOverlay" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(23,21,15,0.9); z-index:200; align-items:center; justify-content:center;">
+        <div style="background:var(--card); border:1px solid var(--line); border-radius:16px; padding:40px 44px; max-width:420px; width:90%; text-align:center;">
+            <div id="spinnerIcon" style="margin:0 auto 20px; width:40px; height:40px; border:3px solid var(--line); border-top-color:var(--blue); border-radius:50%; animation:spin 0.8s linear infinite;"></div>
+            <h3 style="font-family:var(--serif); margin:0 0 8px; font-size:19px; font-weight:600;">Processing Student Data</h3>
+            <p id="progressText" style="font-size:13px; color:var(--ink-muted); margin:0 0 24px;">Validating dataset...</p>
+            <div style="display:flex; justify-content:space-between; position:relative;">
+                <div style="position:absolute; top:13px; left:13px; right:13px; height:2px; background:var(--line); z-index:0;">
+                    <div id="stepLineFill" style="height:100%; background:var(--blue); width:0%; transition:width 0.5s ease;"></div>
+                </div>
+                <div class="step-circle" id="stepCircle1">1</div>
+                <div class="step-circle" id="stepCircle2">2</div>
+                <div class="step-circle" id="stepCircle3">3</div>
+                <div class="step-circle" id="stepCircle4">4</div>
+            </div>
+        </div>
+    </div>
+
+    <style>
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+
+    <style>
+        .import-input {
+            width: 100%; height: 44px; padding: 0 16px; font-size: 14px;
+            border-radius: 10px; border: 1px solid var(--line);
+            font-family: var(--sans); background: var(--card); color: var(--ink);
+            box-sizing: border-box;
+        }
+        .step-circle {
+            width: 32px; height: 32px; border-radius: 50%;
+            background: var(--line); color: var(--ink-muted); font-size: 13px; font-weight: 700;
+            display: flex; align-items: center; justify-content: center;
+            position: relative; z-index: 1;
+            transition: background 0.3s ease, color 0.3s ease;
+        }
+        .step-circle.active { background: var(--blue); color: white; }
+        .step-circle.done { background: var(--ink); color: white; }
+        #dropZone.dragover { background: var(--blue-tint); border-color: var(--blue); }
+    </style>
+
+    <script>
+        const dropZone = document.getElementById("dropZone");
+        const fileInput = document.getElementById("fileInput");
+        const fileNameDisplay = document.getElementById("fileNameDisplay");
+
+        dropZone.addEventListener("dragover", (e) => {
+            e.preventDefault();
+            dropZone.classList.add("dragover");
+        });
+        dropZone.addEventListener("dragleave", () => {
+            dropZone.classList.remove("dragover");
+        });
+        dropZone.addEventListener("drop", (e) => {
+            e.preventDefault();
+            dropZone.classList.remove("dragover");
+            if (e.dataTransfer.files.length > 0) {
+                fileInput.files = e.dataTransfer.files;
+                fileNameDisplay.textContent = e.dataTransfer.files[0].name;
+            }
+        });
+        fileInput.addEventListener("change", () => {
+            if (fileInput.files.length > 0) {
+                fileNameDisplay.textContent = fileInput.files[0].name;
+            }
+        });
+
+        function showProcessing() {
+            document.getElementById("processingOverlay").style.display = "flex";
+
+            const steps = [
+                { step: 1, label: "Validating dataset..." },
+                { step: 2, label: "Cleaning and preprocessing data..." },
+                { step: 3, label: "Running risk predictions..." },
+                { step: 4, label: "Finalizing dashboard..." },
+            ];
+
+            let i = 0;
+            const text = document.getElementById("progressText");
+            const lineFill = document.getElementById("stepLineFill");
+
+            function advance() {
+                const current = steps[i];
+                text.textContent = current.label;
+
+                for (let s = 1; s <= 4; s++) {
+                    const circle = document.getElementById("stepCircle" + s);
+                    circle.classList.remove("active", "done");
+                    if (s < current.step) circle.classList.add("done");
+                    else if (s === current.step) circle.classList.add("active");
+                }
+
+                lineFill.style.width = ((current.step - 1) / 3 * 100) + "%";
+
+                if (i < steps.length - 1) {
+                    i++;
+                    setTimeout(advance, 600);
+                }
+                // Stays on the last step (4) until the page actually navigates away,
+                // since the real upload may take longer or shorter than this animation.
+            }
+
+            advance();
+        }
+    </script>
+{% endblock %}

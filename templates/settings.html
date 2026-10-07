@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+
+{% block title %}Settings - EduHelp{% endblock %}
+
+{% block content %}
+<style>
+    .settings-layout { display: grid; grid-template-columns: 220px 1fr; gap: 30px; align-items: stretch; }
+    @media (max-width: 800px) { .settings-layout { grid-template-columns: 1fr; } }
+
+    .settings-nav { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; position: sticky; top: 90px; align-self: stretch; height: fit-content; min-height: calc(100% - 0px); }
+    .settings-nav a {
+        display: block; padding: 10px 14px; border-radius: 10px; font-size: 14px; font-weight: 500;
+        color: var(--ink-muted); text-decoration: none; margin-bottom: 4px;
+    }
+    .settings-nav a:hover { background: var(--blue-tint); color: var(--blue); }
+    .settings-nav a.active { background: var(--ink); color: var(--card); }
+
+    .settings-section { scroll-margin-top: 90px; padding: 24px 0; border-top: 1px solid var(--line); }
+    #profile.settings-section { padding-top: 0; border-top: none; }
+    .settings-card { padding: 0; }
+    .settings-card h2 { font-family: var(--serif); margin: 0 0 4px; font-size: 18px; font-weight: 600; }
+    .settings-card p.desc { color: var(--ink-muted); font-size: 13px; margin-bottom: 18px; }
+</style>
+
+<h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">Settings</h1>
+<p style="color:var(--ink-muted); font-size:14px; margin:0 0 24px;">Manage your model, profile and preferences here.</p>
+
+<div class="settings-layout">
+    <nav class="settings-nav" id="settingsNav">
+        <a href="#profile" data-target="profile">Profile</a>
+        <a href="#model" data-target="model">Prediction Model</a>
+        <a href="#notifications" data-target="notifications">Lecturer Notifications</a>
+        <a href="#email-reminders" data-target="email-reminders">Student Email Reminders</a>
+        <a href="#dashboard-prefs" data-target="dashboard-prefs">Dashboard Preferences</a>
+    </nav>
+
+    <div>
+        <div id="profile" class="settings-section">
+            <div class="settings-card">
+                <h2>Profile</h2>
+                <p class="desc">Your account details.</p>
+                <div style="display:flex; flex-direction:column; gap:10px; font-size:14px;">
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <span><strong>Name:</strong> {{ session.get('user_name', '') }}</span>
+<button type="button" onclick="document.getElementById('editNameModal').style.display='flex'" style="background:var(--blue-tint); border:none; color:var(--blue); font-size:12px; font-weight:600; cursor:pointer; padding:4px 10px; border-radius:6px;">Edit</button>
+                    </div>
+                    <div><strong>Email:</strong> {{ session.get('user_email', '') }}</div>
+                </div>
+            </div>
+        </div>
+
+        <div id="model" class="settings-section">
+            <div class="settings-card">
+                <h2>Prediction Model</h2>
+                <p style="margin:0 0 10px; font-weight:600; color:var(--blue);">{{ config_model_name if config_model_name else "Random Forest" }}</p>
+                <p class="desc">The current machine learning model used for student risk prediction.</p>
+                <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                    <a href="/model-performance" class="btn link-hover-underline" style="display:inline-block; width:auto; padding:10px 20px; background:var(--ink); color:var(--card); text-decoration:none; border-radius:8px; font-weight:600; font-size:14px;">View Model Performance →</a>
+                    {% if is_admin %}
+                    <a href="/security-log" class="btn link-hover-underline" style="display:inline-block; width:auto; padding:10px 20px; background:var(--card); color:var(--ink); border:1px solid var(--line); text-decoration:none; border-radius:8px; font-weight:600; font-size:14px;">View Security Log →</a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <form method="POST" action="/settings">
+            <div id="notifications" class="settings-section">
+                <div class="settings-card">
+                    <h2>Lecturer Notifications</h2>
+                    <p class="desc">Choose which alerts you would like to receive.</p>
+<label style="display:block; margin-bottom:12px; font-size:14px;"><input type="checkbox" name="notify_at_risk" {% if teacher_settings.notify_at_risk %}checked{% endif %}> At-risk students identified</label>
+<label style="display:block; margin-bottom:12px; font-size:14px;"><input type="checkbox" name="notify_warnings" {% if teacher_settings.notify_warnings %}checked{% endif %}> Dataset validation issues</label>
+<label style="display:block; font-size:14px;"><input type="checkbox" name="notify_performance" {% if teacher_settings.notify_performance %}checked{% endif %}> Significant changes in student performance</label>
+                </div>
+            </div>
+
+            <div id="email-reminders" class="settings-section">
+                <div class="settings-card">
+                    <h2>Student Email Reminders</h2>
+                    <p class="desc">Choose whether EduHelp should send email reminders to students identified as at risk.</p>
+                    <label style="display:block; margin-bottom:12px; font-size:14px;"><input type="radio" name="email_reminders" value="enabled" {% if teacher_settings.email_reminders_enabled %}checked{% endif %}> Enable email reminders for at-risk students</label>
+                    <label style="display:block; font-size:14px;"><input type="radio" name="email_reminders" value="disabled" {% if not teacher_settings.email_reminders_enabled %}checked{% endif %}> Disable email reminders</label>
+                </div>
+            </div>
+
+            <div id="dashboard-prefs" class="settings-section">
+                <div class="settings-card">
+                    <h2>Dashboard Preferences</h2>
+                    <p class="desc">Set your default dashboard view.</p>
+                    <div style="display:flex; flex-direction:column; gap:10px;">
+                        <label style="display:flex; align-items:flex-start; gap:12px; padding:14px 16px; border:1px solid var(--line); border-radius:12px; cursor:pointer;">
+                            <input type="radio" name="default_view" value="overall" {% if teacher_settings.default_view == "overall" %}checked{% endif %} style="margin-top:3px;">
+                            <span>
+                                <span style="display:block; font-weight:600; font-size:14px;">Overall Dashboard</span>
+                                <span style="display:block; color:var(--ink-muted); font-size:12px; margin-top:2px;">View all data and insights in one place.</span>
+                            </span>
+                        </label>
+                        <label style="display:flex; align-items:flex-start; gap:12px; padding:14px 16px; border:1px solid var(--line); border-radius:12px; cursor:pointer;">
+                            <input type="radio" name="default_view" value="recent" {% if teacher_settings.default_view == "recent" %}checked{% endif %} style="margin-top:3px;">
+                            <span>
+                                <span style="display:block; font-weight:600; font-size:14px;">Most Recently Uploaded Class</span>
+                                <span style="display:block; color:var(--ink-muted); font-size:12px; margin-top:2px;">Go straight to the latest class you uploaded.</span>
+                            </span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <button type="submit" style="margin-top:10px; width:auto; padding:12px 30px; background:var(--ink); color:var(--card); border:none; border-radius:8px; font-weight:600; font-size:14px; cursor:pointer;">Save Settings</button>
+        </form>
+    </div>
+</div>
+
+<div id="editNameModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); align-items:center; justify-content:center; z-index:150;">
+    <div style="background:var(--card); border-radius:14px; padding:28px; max-width:360px; width:100%;">
+        <h3 style="margin-top:0; font-family:var(--serif); font-size:18px;">Change your name</h3>
+        <form method="POST" action="/settings/update-name">
+            <input type="text" name="new_name" value="{{ session.get('user_name', '') }}" maxlength="100" required
+                   style="width:100%; height:44px; padding:0 14px; border-radius:10px; border:1px solid var(--line); font-size:14px; font-family:var(--sans); margin-bottom:16px; box-sizing:border-box;">
+            <div style="display:flex; gap:10px; justify-content:flex-end;">
+                <button type="button" onclick="document.getElementById('editNameModal').style.display='none'" style="background:none; color:var(--ink); border:1px solid var(--line); padding:10px 18px; border-radius:8px; font-weight:600; cursor:pointer;">Cancel</button>
+                <button type="submit" style="background:var(--ink); color:var(--card); border:none; padding:10px 18px; border-radius:8px; font-weight:600; cursor:pointer;">Save</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    (function () {
+        var navLinks = document.querySelectorAll('#settingsNav a');
+        var sections = Array.from(navLinks).map(function (a) {
+            return document.getElementById(a.getAttribute('data-target'));
+        });
+
+        function setActive(id) {
+            navLinks.forEach(function (a) {
+                a.classList.toggle('active', a.getAttribute('data-target') === id);
+            });
+        }
+
+        navLinks.forEach(function (a) {
+            a.addEventListener('click', function () {
+                setTimeout(function () { setActive(a.getAttribute('data-target')); }, 0);
+            });
+        });
+
+        window.addEventListener('scroll', function () {
+            var scrollPos = window.scrollY + 100;
+            for (var i = sections.length - 1; i >= 0; i--) {
+                if (sections[i] && sections[i].offsetTop <= scrollPos) {
+                    setActive(sections[i].id);
+                    break;
+                }
+            }
+        });
+
+        setActive('profile');
+    })();
+</script>
+{% endblock %}

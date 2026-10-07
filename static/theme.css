@@ -1,0 +1,204 @@
+/* ---------- Toggle button ---------- */
+.theme-toggle { background: none; border: none; cursor: pointer; padding: 6px; display: inline-flex; align-items: center; color: inherit; border-radius: 8px; }
+.theme-toggle:hover { background: rgba(128,128,128,0.18); }
+.theme-toggle .icon-sun { display: none; }
+[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
+[data-theme="dark"] .theme-toggle .icon-moon { display: none; }
+
+/* ---------- Dark mode ---------- */
+html[data-theme="dark"] {
+    color-scheme: dark;
+    --text-dark: #ffffff;
+    --text-muted: #cbd5e1;
+    --accent-light: #1e293b;
+    --accent-dark: #d4b45a;
+}
+[data-theme="dark"] body { background: #0b1220; }
+[data-theme="dark"] .sidebar,
+[data-theme="dark"] .content { background: #111a2e; box-shadow: 0 10px 30px rgba(0,0,0,0.4); }
+[data-theme="dark"] .db-panel { background: #162032; }
+
+/* Your icons are dark SVGs, so flip them on dark backgrounds */
+[data-theme="dark"] .sidebar img,
+[data-theme="dark"] .icon-hover img,
+[data-theme="dark"] .icon-hover-btn img { filter: brightness(0) invert(1); }
+
+/* Pastel boxes (Model Performance cards, matrix, legend) keep light backgrounds, so give them dark text */
+[data-theme="dark"] [style*="background:#eaf1fd"],
+[data-theme="dark"] [style*="background:#e5f7ef"],
+[data-theme="dark"] [style*="background:#f1ebfb"],
+[data-theme="dark"] [style*="background:#fdf3e0"],
+[data-theme="dark"] [style*="background:#e3f2fa"],
+[data-theme="dark"] [style*="background:#fdeaea"],
+[data-theme="dark"] [style*="background:#eef2fb"],
+[data-theme="dark"] [style*="background:#f7f8fa"] {
+    --text-dark: #1f2937; --text-muted: #5b6478; color: #1f2937;
+}
+
+/* Cards, tables, inputs, dropdowns and modals (must come AFTER the pastel block) */
+[data-theme="dark"] .students-stat-card,
+[data-theme="dark"] .students-table-wrap,
+[data-theme="dark"] .stat-box,
+[data-theme="dark"] .data-card,
+[data-theme="dark"] .filter-pill,
+[data-theme="dark"] .page-btn,
+[data-theme="dark"] .semester-tab,
+[data-theme="dark"] .view-all-circle,
+[data-theme="dark"] #notifDropdown,
+[data-theme="dark"] #profileDropdown,
+[data-theme="dark"] #flashModal > div,
+[data-theme="dark"] #deleteConfirmModal > div,
+[data-theme="dark"] #emailConfirmModal > div,
+[data-theme="dark"] [style*="background:white"],
+[data-theme="dark"] [style*="background: white"] {
+    background: #1e293b !important;
+    --text-dark: #ffffff; --text-muted: #cbd5e1;
+    color: #ffffff;
+    border-color: #334155;
+}
+/* Keep the small icon holders inside dashboard stat boxes light */
+[data-theme="dark"] .stat-box > div:first-child { background: #ffffff !important; }
+
+[data-theme="dark"] .page-btn.active,
+[data-theme="dark"] .semester-tab.active { background: #c9a648 !important; color: #0f1d3a; border-color: #c9a648; }
+[data-theme="dark"] .db-panel-head select { background: #0f172a; color: #ffffff; border-color: #334155; }
+
+/* Text that used the navy colour */
+[data-theme="dark"] .students-stat-num,
+[data-theme="dark"] .stat-box .stat-num,
+[data-theme="dark"] .list-name,
+[data-theme="dark"] .list-value,
+[data-theme="dark"] .data-card-value { color: #ffffff; }
+[data-theme="dark"] .stat-box.high .stat-num { color: #f87171; }
+
+/* Dropdown and modal text that has inline colours */
+[data-theme="dark"] #profileDropdown a:not([href="/logout"]) { color: #ffffff !important; }
+[data-theme="dark"] #notifDropdown div { border-bottom-color: #334155 !important; }
+[data-theme="dark"] #flashModal p { color: #cbd5e1 !important; }
+
+/* Tables and lists */
+[data-theme="dark"] .students-table th { border-bottom-color: #334155; }
+[data-theme="dark"] .students-table td { border-bottom-color: #1f2a3d; }
+[data-theme="dark"] .students-table tr:hover td { background: #243147; }
+[data-theme="dark"] .prob-bar-track { background: #334155; }
+[data-theme="dark"] .list-item { border-bottom-color: #334155; }
+
+/* Risk pills */
+[data-theme="dark"] .tier-low, [data-theme="dark"] .status-low { background: #12372a; color: #4ade80; }
+[data-theme="dark"] .tier-avg, [data-theme="dark"] .status-avg { background: #3a3110; color: #facc15; }
+[data-theme="dark"] .tier-high, [data-theme="dark"] .status-high { background: #3f1a1a; color: #f87171; }
+
+/* ---------- White text in dark mode ---------- */
+html[data-theme="dark"] { --navy: #ffffff; }
+[data-theme="dark"] body { color: #ffffff; }
+
+/* Pastel boxes (Model Performance) keep their dark navy text */
+[data-theme="dark"] [style*="background:#eaf1fd"],
+[data-theme="dark"] [style*="background:#e5f7ef"],
+[data-theme="dark"] [style*="background:#f1ebfb"],
+[data-theme="dark"] [style*="background:#fdf3e0"],
+[data-theme="dark"] [style*="background:#e3f2fa"],
+[data-theme="dark"] [style*="background:#fdeaea"],
+[data-theme="dark"] [style*="background:#eef2fb"],
+[data-theme="dark"] [style*="background:#f7f8fa"] { --navy: #0f1d3a; }
+
+/* ...but the dashboard stat boxes are dark, so they stay white */
+[data-theme="dark"] .stat-box { --navy: #ffffff; }
+
+/* Gold buttons keep dark text so they stay readable */
+[data-theme="dark"] button, [data-theme="dark"] .btn { color: #0f1d3a; }
+
+/* Headings and labels always white in dark mode */
+html[data-theme="dark"] h1,
+html[data-theme="dark"] h2,
+html[data-theme="dark"] h3,
+html[data-theme="dark"] .header .logo,
+html[data-theme="dark"] .sidebar-heading,
+html[data-theme="dark"] .db-panel-head h3,
+html[data-theme="dark"] .list-name { color: #ffffff; }
+
+/* Elements that use navy as a background need a real dark colour */
+html[data-theme="dark"] .list-icon,
+html[data-theme="dark"] .avatar-circle { background: #334155; color: #ffffff; }
+
+/* ===== 1. Header icons (bell + small pin) white in dark mode ===== */
+html[data-theme="dark"] .header .right img { filter: brightness(0) invert(1) !important; }
+
+/* ===== 2. Import page ===== */
+/* Download Template link: dark background + white text so it can't blend in */
+html[data-theme="dark"] .content a[href*="download-template"] {
+    background: #1e293b !important;
+    color: #ffffff !important;
+    border: 1px solid #475569 !important;
+}
+/* Import page icons white */
+html[data-theme="dark"] .content a[href*="download-template"] img,
+html[data-theme="dark"] .content img[src*="import"],
+html[data-theme="dark"] .content img[src*="upload"],
+html[data-theme="dark"] .content img[src*="download"],
+html[data-theme="dark"] .content img[src*="template"] { filter: brightness(0) invert(1); }
+/* Form fields (class name, semester, etc.) */
+html[data-theme="dark"] .content input:not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+html[data-theme="dark"] .content select,
+html[data-theme="dark"] .content textarea {
+    background: #0f172a; color: #ffffff; border-color: #475569;
+}
+html[data-theme="dark"] input::placeholder { color: #cbd5e1; opacity: 1; }
+
+/* ===== 3. Students page search box ===== */
+html[data-theme="dark"] .filter-pill { color: #ffffff !important; }
+html[data-theme="dark"] .filter-pill::placeholder { color: #ffffff !important; opacity: 1; }
+html[data-theme="dark"] img[src*="search-icon"] { filter: brightness(0) invert(1); }
+
+/* ===== 4. Model Performance: headings inside the light pastel boxes stay dark ===== */
+html[data-theme="dark"] :is(
+    [style*="background:#eaf1fd"], [style*="background:#e5f7ef"], [style*="background:#f1ebfb"],
+    [style*="background:#fdf3e0"], [style*="background:#e3f2fa"], [style*="background:#fdeaea"],
+    [style*="background:#eef2fb"], [style*="background:#f7f8fa"]
+) :is(h1, h2, h3) { color: #0f1d3a; }
+
+        /* ===== Dark mode: all icons white ===== */
+        html[data-theme="dark"] .content img,
+        html[data-theme="dark"] .header .right img,
+        html[data-theme="dark"] .sidebar img {
+            filter: brightness(0) invert(1) !important;
+        }
+        /* ...except icons that sit on a light or coloured holder, and the logo */
+        html[data-theme="dark"] .stat-box img,
+        html[data-theme="dark"] .students-stat-icon img {
+            filter: none !important;
+        }
+
+        /* ===== Dark mode: file upload box ===== */
+        html[data-theme="dark"] input[type="file"] {
+            background: #0f172a !important;
+            color: #ffffff !important;
+            border: 1px dashed #64748b !important;
+            border-radius: 12px;
+            padding: 12px;
+        }
+        input[type="file"]::file-selector-button {
+            background: var(--accent);
+            color: #0f1d3a;
+            border: none;
+            border-radius: 999px;
+            padding: 8px 16px;
+            margin-right: 12px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        /* Dark mode: upload dropzone */
+        html[data-theme="dark"] .content [class*="drop"],
+        html[data-theme="dark"] .content [id*="drop"] {
+            background: #0f172a !important;
+            border: 2px dashed #64748b !important;
+        }
+        html[data-theme="dark"] .content [class*="drop"] :not(button),
+        html[data-theme="dark"] .content [id*="drop"] :not(button) {
+            color: #e2e8f0 !important;
+        }
+
+        html[data-theme="dark"] .faq-card { background: #1e293b; box-shadow: none; }
+
+        html[data-theme="dark"] .log-wrap { background: #1e293b; box-shadow: none; }
