@@ -1120,3 +1120,44 @@ def test_admin_students_zero_match_combination_shows_empty_state(logged_in_clien
     response = client.get("/students?year=2035&subject=History", follow_redirects=True)
     assert response.status_code == 200
     assert b"No students found" in response.data
+
+def test_admin_edit_rejects_blank_text_field(logged_in_client, admin_user, client, test_user):
+    """Submitting an empty value for a text field (Mjob/Fjob/guardian) must be
+    rejected outright, not silently accepted or logged as a change to blank —
+    these fields describe known demographic facts, not optional data."""
+    _seed_master_students(test_user["id"], "Blank Field Test", num_students=3)
+    excel_bytes = _build_valid_excel_bytes(num_students=3)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Blank Field Test", "subject": "Mathematics",
+            "semester_month": "January", "semester_year": "2036",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    client.post(
+        "/login",
+        data={"email": admin_user["email"], "password": admin_user["password"], "remember_me": "on"},
+        follow_redirects=True,
+    )
+    response = client.post(
+        "/admin/student/Blank Field Test (January 2036)/1/edit",
+        data={"Mjob": "   "},  # whitespace-only, should be rejected as blank
+        follow_redirects=True,
+    )
+    assert b"cannot be left blank" in response.data
+
+    # Confirm the original value was NOT overwritten
+    from app import get_db_connection
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        "SELECT Mjob FROM students_master WHERE student_id = 1 AND class_name = %s",
+        ("Blank Field Test",),
+    )
+    row = cursor.fetchone()
+    cursor.close()
+    conn.close()
+    assert row["Mjob"] == "other"  # unchanged from seeded default

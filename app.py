@@ -775,7 +775,14 @@ def admin_edit_student(class_name, student_id):
             # Text fields (Mjob/Fjob/guardian) are compared case- and whitespace-sensitively
             # against the stored value below — this is intentional, not an oversight, so a
             # cosmetic-only correction (e.g. capitalization) is still logged as a real change.
-            new_values[field] = raw.strip()
+            # Empty values are rejected outright: these fields describe known demographic
+            # facts, and a blank value would be ambiguous between "not yet known" and
+            # "accidentally cleared" with no way to distinguish the two later.
+            cleaned = raw.strip()
+            if not cleaned:
+                flash(f"'{field}' cannot be left blank.")
+                return redirect(url_for("student_detail", class_name=class_name, student_id=student_id))
+            new_values[field] = cleaned
     if not new_values:
         flash("No changes were submitted.")
         return redirect(url_for("student_detail", class_name=class_name, student_id=student_id))
@@ -2074,6 +2081,8 @@ def export_student_pdf(class_name, student_id):
 
     # Staleness check: same logic as Student Detail page — has the master
     # data been edited more recently than this prediction was calculated?
+    # See the note in student_detail() regarding TIMESTAMP's one-second
+    # resolution limitation.
     actual_class_name = class_info["class_name"]
     is_stale = False
     conn = get_db_connection()
@@ -2851,6 +2860,12 @@ def student_detail(class_name, student_id):
 
     # Staleness check: has the admin updated this student's master data
     # more recently than this class's prediction was last calculated?
+    # NOTE: MySQL TIMESTAMP columns have one-second resolution. If an admin edit
+    # and a lecturer re-upload happen within the same second, ordering between
+    # them is not guaranteed. This is an accepted limitation — two independent
+    # human actions landing in the same second is not a realistic concern for
+    # this system's usage pattern, and is not worth the complexity of
+    # microsecond-precision timestamps to guard against.
     is_stale = False
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
