@@ -64,38 +64,9 @@
     </a>
 </div>
 
-<div class="section two-col">
+<div class="section">
     <div>
         <div class="section-num">01</div>
-        <div class="section-title">The briefing</div>
-        {% set number_words = {1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six"} %}
-        <div class="section-sub">{{ number_words.get(alerts|length, alerts|length) }} thing{{ 's' if alerts|length != 1 else '' }} worth your attention today.</div>
-        {% for alert in alerts %}
-        <div class="briefing-item">
-            <div class="briefing-num">{{ loop.index }}</div>
-            <div>
-                <div class="briefing-meta">
-                    <span class="risk-tag {{ alert.level }}"><span class="dot"></span>{{ alert.level }}</span>
-                    {% if alert.when %}&middot; {{ alert.when }}{% endif %}
-                </div>
-                <p class="briefing-title">{{ alert.message }}</p>
-                <p class="briefing-desc">{{ alert.detail }}</p>
-    {% if 'now High risk' in alert.message and alert.class_id %}
-    <button type="button" onclick="showNotifyConfirm('{{ alert.class_id }}', '{{ alert.class_name }}')" class="link-arrow" style="background:none; border:none; padding:0; cursor:pointer;">{{ alert.action }} &rarr;</button>
-    {% elif 'nearing the attendance threshold' in alert.message and alert.class_id %}
-    <button type="button" onclick="showNotifyAttendanceConfirm('{{ alert.class_id }}', '{{ alert.class_name }}')" class="link-arrow" style="background:none; border:none; padding:0; cursor:pointer;">Notify academic advisor &rarr;</button>
-    {% elif alert.link_class_key %}
-    <a href="/students?class={{ alert.link_class_key | urlencode }}&{{ alert.link_query }}" class="link-arrow">{{ alert.action }} &rarr;</a>
-    {% else %}
-    <a href="/students" class="link-arrow">{{ alert.action }} &rarr;</a>
-    {% endif %}
-            </div>
-        </div>
-        {% endfor %}
-    </div>
-
-    <div>
-        <div class="section-num">02</div>
         <div class="section-title">Classes</div>
         <div class="section-sub">Click a semester, then a class, to go to its dashboard.</div>
         <table class="classes-table">
@@ -109,9 +80,9 @@
                 </tr>
                 {% set outer_idx = loop.index0 %}
                 {% for cls in sem_group.classes %}
-                <tr class="sem-row" data-group="sem-{{ outer_idx }}" style="display:none; cursor:pointer;" onclick="location.href='/dashboard?class={{ cls.class_key | urlencode }}&teacher_id={{ cls.teacher_id }}'">
-                    <td></td>
-                    <td><a href="/dashboard?class={{ cls.class_key | urlencode }}&teacher_id={{ cls.teacher_id }}" class="sem-link">{{ cls.class_name }} &rarr;</a></td>
+<tr class="sem-row" data-group="sem-{{ outer_idx }}" style="display:none; cursor:pointer;" onclick="location.href='/dashboard?class={{ cls.class_key | urlencode }}&teacher_id={{ cls.teacher_id or 0 }}'">
+    <td></td>
+    <td><a href="/dashboard?class={{ cls.class_key | urlencode }}&teacher_id={{ cls.teacher_id or 0 }}" class="sem-link">{{ cls.class_name }} &rarr;</a></td>
                     <td>{{ cls.total_students }} students &middot; {{ cls.high_count }} High &middot; {{ cls.at_risk_percentage }}%{% if cls.teacher_name %} &middot; {{ cls.teacher_name }}{% endif %}</td>
                 </tr>
                 {% endfor %}
@@ -125,7 +96,7 @@
 
 {% if pending_classes %}
 <div class="section" style="margin-top:40px;">
-    <div class="section-num">03</div>
+    <div class="section-num">02</div>
     <div class="section-title">Pending Submissions</div>
     <div class="section-sub">Classes registered in the master database with no marks submitted by a lecturer yet.</div>
     <table class="classes-table">

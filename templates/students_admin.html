@@ -39,58 +39,73 @@
     .page-btn.active { background: var(--ink); color: var(--card); border-color: var(--ink); }
 </style>
 
-<h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">All Students</h1>
-<p style="color:var(--ink-muted); font-size:14px; margin:0 0 20px;">
-    {{ total_count }} students &middot; Across all classes and lecturers
-</p>
-
-<form method="GET" action="/students" class="students-filter-row" id="filterForm">
-    <select name="class" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
-        <option value="all" {% if selected_class == "all" %}selected{% endif %}>All Classes</option>
-        {% for cname in class_names %}
-        <option value="{{ cname }}" {% if selected_class == cname %}selected{% endif %}>{{ cname }}</option>
-        {% endfor %}
-    </select>
+<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; margin-bottom:4px;">
+    <div>
+        <h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">All Students</h1>
+        <p style="color:var(--ink-muted); font-size:14px; margin:0;">
+            {{ total_count }} students &middot; Across all classes and lecturers
+        </p>
+    </div>
     {% if selected_class != "all" %}
-    <button type="button" onclick="if(confirm('This will permanently delete ALL master data for \'{{ selected_class }}\' ({{ total_count }} students). This cannot be undone. Continue?')) { document.getElementById('deleteMasterForm').submit(); }" style="background:var(--red); padding:10px 16px; border-radius:6px; font-size:13px;">
+    <button type="button" onclick="if(confirm('This will permanently delete ALL master data for \'{{ selected_class }}\' ({{ total_count }} students). This cannot be undone. Continue?')) { document.getElementById('deleteMasterForm').submit(); }" style="background:var(--red); padding:10px 18px; border-radius:8px; font-weight:600; font-size:14px; flex-shrink:0;">
         Delete Class Data
     </button>
-    <form id="deleteMasterForm" method="POST" action="/admin/delete-master-class" style="display:none;">
-        <input type="hidden" name="class_name" value="{{ selected_class }}">
-    </form>
     {% endif %}
+</div>
+<div style="margin-bottom:20px;"></div>
 
-    <select name="year" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
-        <option value="all" {% if selected_year == "all" %}selected{% endif %}>All Years</option>
-        {% for year in available_years %}
-        <option value="{{ year }}" {% if selected_year == year %}selected{% endif %}>{{ year }}</option>
-        {% endfor %}
-    </select>
+<form method="GET" action="/students" id="filterForm">
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:14px;">
+        <select name="class" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+            <option value="all" {% if selected_class == "all" %}selected{% endif %}>All Classes</option>
+            {% for cname in class_names %}
+            <option value="{{ cname }}" {% if selected_class == cname %}selected{% endif %}>{{ cname }}</option>
+            {% endfor %}
+        </select>
 
-    <select name="subject" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
-        <option value="all" {% if selected_subject == "all" %}selected{% endif %}>All Subjects</option>
-        {% for subj in available_subjects %}
-        <option value="{{ subj }}" {% if selected_subject == subj %}selected{% endif %}>{{ subj }}</option>
-        {% endfor %}
-    </select>
+        <select name="year" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+            <option value="all" {% if selected_year == "all" %}selected{% endif %}>All Years</option>
+            {% for year in available_years %}
+            <option value="{{ year }}" {% if selected_year == year %}selected{% endif %}>{{ year }}</option>
+            {% endfor %}
+        </select>
 
-    <select name="tier" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
-        <option value="" {% if selected_tier == "" %}selected{% endif %}>All Risk Tiers</option>
-        <option value="Low" {% if selected_tier == "Low" %}selected{% endif %}>Low Risk</option>
-        <option value="Medium" {% if selected_tier == "Medium" %}selected{% endif %}>Medium Risk</option>
-        <option value="medium-high" {% if selected_tier == "medium-high" %}selected{% endif %}>Medium & High Risk</option>
-        <option value="High" {% if selected_tier == "High" %}selected{% endif %}>High Risk</option>
-    </select>
+        <select name="semester" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+            <option value="all" {% if selected_semester == "all" %}selected{% endif %}>All Semesters</option>
+            {% for sem in available_semesters %}
+            <option value="{{ sem }}" {% if selected_semester == sem %}selected{% endif %}>{{ sem }}</option>
+            {% endfor %}
+        </select>
+        <select name="subject" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+            <option value="all" {% if selected_subject == "all" %}selected{% endif %}>All Subjects</option>
+            {% for subj in available_subjects %}
+            <option value="{{ subj }}" {% if selected_subject == subj %}selected{% endif %}>{{ subj }}</option>
+            {% endfor %}
+        </select>
 
-    {% if selected_class != "all" or selected_year != "all" or selected_subject != "all" or selected_tier != "" or search_query %}
-    <a href="/students" class="filter-pill" style="color:var(--ink-muted); border-style:dashed; text-decoration:none; display:flex; align-items:center;">Clear filters ✕</a>
-    {% endif %}
+        <select name="tier" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+            <option value="" {% if selected_tier == "" %}selected{% endif %}>All Risk Tiers</option>
+            <option value="Low" {% if selected_tier == "Low" %}selected{% endif %}>Low Risk</option>
+            <option value="Medium" {% if selected_tier == "Medium" %}selected{% endif %}>Medium Risk</option>
+            <option value="medium-high" {% if selected_tier == "medium-high" %}selected{% endif %}>Medium & High Risk</option>
+            <option value="High" {% if selected_tier == "High" %}selected{% endif %}>High Risk</option>
+        </select>
 
-    <div style="flex:1; min-width:200px; position:relative;">
+        {% if selected_class != "all" or selected_year != "all" or selected_semester != "all" or selected_subject != "all" or selected_tier != "" or search_query %}
+        <a href="/students" class="filter-pill" style="color:var(--ink-muted); border-style:dashed; text-decoration:none; display:flex; align-items:center; justify-content:center; white-space:nowrap;">Clear filters ✕</a>
+        {% endif %}
+    </div>
+
+    <div style="position:relative; margin-bottom:20px;">
         <img src="{{ url_for('static', filename='icons/search-icon.svg') }}" width="14" style="position:absolute; left:16px; top:50%; transform:translateY(-50%);">
         <input type="text" name="search" value="{{ search_query }}" placeholder="Search by student ID..." class="filter-pill" style="width:100%; padding-left:38px;">
     </div>
     <input type="hidden" name="per_page" value="{{ per_page }}">
+
+    <form id="deleteMasterForm" method="POST" action="/admin/delete-master-class" style="display:none;">
+        <input type="hidden" name="class_name" value="{{ selected_class }}">
+        <input type="hidden" name="confirm_cascade" value="{{ '1' if request.args.get('class_name_confirm') == selected_class else '0' }}">
+    </form>
 </form>
 
 <div class="students-stat-strip">
@@ -115,6 +130,14 @@
 </div>
 
 <div class="students-table-wrap">
+    {% if absence_min is not none or absence_max is not none %}
+    <p style="font-size:13px; background:#fef6d8; color:#b7860b; padding:8px 14px; border-radius:8px; margin:0 0 14px;">
+        Showing students with
+        {% if absence_min is not none and absence_max is not none %}{{ absence_min }}-{{ absence_max }}{% elif absence_min is not none %}{{ absence_min }}+{% else %}up to {{ absence_max }}{% endif %}
+        absences.
+        <a href="/students" style="color:#b7860b; font-weight:700; margin-left:8px;">Clear filter</a>
+    </p>
+    {% endif %}
     <p style="font-size:13px; color:var(--ink-muted); margin-top:0;">
         {% if total_count > 0 %}Showing {{ start_idx }}–{{ end_idx }} of {{ total_count }} records{% else %}No students found{% endif %}
     </p>

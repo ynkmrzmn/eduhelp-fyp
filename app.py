@@ -696,7 +696,7 @@ def _build_aggregate_dashboard_data(source, classes_store, selected_class):
 
     all_classes_latest = []
     seen_names = set()
-    for info in sorted(classes_store.values(), key=lambda i: semester_sort_key(i["semester"]), reverse=True):
+    for info in sorted(source.values(), key=lambda i: semester_sort_key(i["semester"]), reverse=True):
         if info["class_name"] not in seen_names:
             seen_names.add(info["class_name"])
             key = f"{info['class_name']} ({info['semester']})"
@@ -730,6 +730,104 @@ def _build_aggregate_dashboard_data(source, classes_store, selected_class):
         "semester_tabs": [],
     }
 
+ADMIN_EDITABLE_FIELDS = {
+    "sex": {"type": "choice", "options": ["F", "M"]},
+    "age": {"type": "int", "min": 10, "max": 25},
+    "address": {"type": "choice", "options": ["U", "R"]},
+    "Pstatus": {"type": "choice", "options": ["T", "A"]},
+    "Mjob": {"type": "text"},
+    "Fjob": {"type": "text"},
+    "guardian": {"type": "text"},
+    "failures": {"type": "int", "min": 0, "max": 10},
+    "activities": {"type": "yesno"},
+    "health": {"type": "int", "min": 1, "max": 5},
+}
+
+
+@app.route("/admin/student/<class_name>/<int:student_id>/edit", methods=["POST"])
+def admin_edit_student(class_name, student_id):
+    if not is_admin():
+        abort(404)
+
+    new_values = {}
+    for field, rules in ADMIN_EDITABLE_FIELDS.items():
+        raw = request.form.get(field)
+        if raw is None:
+            continue
+        if rules["type"] == "int":
+            try:
+                value = int(raw)
+            except ValueError:
+                flash(f"'{field}' must be a whole number.")
+                return redirect(url_for("student_detail", class_name=class_name, student_id=student_id))
+            if not (rules["min"] <= value <= rules["max"]):
+                flash(f"'{field}' must be between {rules['min']} and {rules['max']}.")
+                return redirect(url_for("student_detail", class_name=class_name, student_id=student_id))
+            new_values[field] = value
+        elif rules["type"] == "yesno":
+            new_values[field] = "yes" if raw == "yes" else "no"
+        elif rules["type"] == "choice":
+            if raw not in rules["options"]:
+                flash(f"'{field}' has an invalid value.")
+                return redirect(url_for("student_detail", class_name=class_name, student_id=student_id))
+            new_values[field] = raw
+        else:
+            # Text fields (Mjob/Fjob/guardian) are compared case- and whitespace-sensitively
+            # against the stored value below — this is intentional, not an oversight, so a
+            # cosmetic-only correction (e.g. capitalization) is still logged as a real change.
+            new_values[field] = raw.strip()
+    if not new_values:
+        flash("No changes were submitted.")
+        return redirect(url_for("student_detail", class_name=class_name, student_id=student_id))
+
+    actual_class_name = class_name.split("(")[0].strip()
+
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        # Fetch current values first, so we can log exactly what changed
+        field_list = ", ".join(new_values.keys())
+        cursor.execute(
+            f"SELECT {field_list} FROM students_master WHERE student_id = %s AND class_name = %s",
+            (student_id, actual_class_name),
+        )
+        old_row = cursor.fetchone()
+
+        if old_row is None:
+            cursor.close()
+            conn.close()
+            flash("Student not found in the master database for this class.")
+            return redirect(url_for("student_detail", class_name=class_name, student_id=student_id))
+
+        changes = []
+        for field, new_val in new_values.items():
+            old_val = old_row[field]
+            if str(old_val) != str(new_val):
+                changes.append(f"{field}: {old_val} → {new_val}")
+
+        if not changes:
+            cursor.close()
+            conn.close()
+            flash("No changes were submitted (values are the same as before).")
+            return redirect(url_for("student_detail", class_name=class_name, student_id=student_id))
+
+        set_clause = ", ".join(f"{k} = %s" for k in new_values)
+        cursor.execute(
+            f"UPDATE students_master SET {set_clause} WHERE student_id = %s AND class_name = %s",
+            (*new_values.values(), student_id, actual_class_name),
+        )
+        conn.commit()
+        cursor.close()
+        conn.close()
+    except Exception as e:
+        print(f"Admin edit student error: {e}")
+        flash("There was a problem saving the changes. Please try again.")
+        return redirect(url_for("student_detail", class_name=class_name, student_id=student_id))
+
+    log_event("master_student_edited", detail=f"Student {student_id} in {actual_class_name}: {'; '.join(changes)}")
+    flash("Master record updated. Note: this student's risk prediction will reflect the change next time the lecturer re-uploads marks for this class.", "success")
+    return redirect(url_for("student_detail", class_name=class_name, student_id=student_id))
 
 def _build_single_class_dashboard_data(class_info, classes_store, selected_class):
     """Builds all headline numbers, charts and summaries for one specific
@@ -798,9 +896,10 @@ def build_dashboard_context():
     or a specific class+semester drill-down)."""
     # Admins can view any lecturer's dashboard by passing ?teacher_id=X in the URL
     # (used from the Admin Overview page). Regular lecturers always see their own data.
-    print(f"DEBUG: is_admin()={is_admin()}, session role={session.get('user_role')}, args teacher_id={request.args.get('teacher_id')}")
-    if is_admin() and request.args.get("teacher_id"):
-        teacher_id = int(request.args.get("teacher_id"))
+
+    teacher_id_param = request.args.get("teacher_id")
+    if is_admin() and teacher_id_param and teacher_id_param.isdigit():
+        teacher_id = int(teacher_id_param)
         classes_store = get_teacher_classes(teacher_id)
     elif is_admin():
         teacher_id = None
@@ -808,17 +907,27 @@ def build_dashboard_context():
     else:
         teacher_id = session["user_id"]
         classes_store = get_teacher_classes(teacher_id)
-    print(f"DEBUG: classes_store has {len(classes_store)} classes")
+
 
     selected_class = request.args.get("class", "overall")
     selected_subject = request.args.get("subject", "")
-    class_names = list(classes_store.keys())
+
+    # available_subjects always reflects ALL classes, so the Subject dropdown itself
+    # never shrinks — but once a subject is picked, Year/Semester/Class narrow to match
+    available_subjects = get_available_subjects(classes_store)
+
+    subject_filtered_classes = (
+        {k: v for k, v in classes_store.items() if v.get("subject") == selected_subject}
+        if selected_subject else classes_store
+    )
+
+    class_names = list(subject_filtered_classes.keys())
 
     available_years = sorted(set(
-        info["semester"].split()[-1] for info in classes_store.values()
+        info["semester"].split()[-1] for info in subject_filtered_classes.values()
     ), reverse=True)
 
-    unique_class_names = get_unique_class_names(classes_store)
+    unique_class_names = get_unique_class_names(subject_filtered_classes)
 
     source = _resolve_filter_source(classes_store, selected_class, selected_subject, class_names)
 
@@ -834,12 +943,12 @@ def build_dashboard_context():
         "current_month_year": datetime.now().strftime("%B %Y"),
         "class_names": class_names,
         "available_years": available_years,
-        "all_semesters": get_all_semesters(classes_store),
+        "all_semesters": get_all_semesters(subject_filtered_classes),
         "unique_class_names": unique_class_names,
         "top_risk_factors": TOP_RISK_FACTORS,
         "low_cutoff_display": round(LOW_CUTOFF * 100),
         "high_cutoff_display": round(RISK_THRESHOLD * 100),
-        "available_subjects": get_available_subjects(classes_store),
+        "available_subjects": available_subjects,
         "has_active_filter": bool(selected_subject) or selected_class not in ("overall",),
         "viewing_teacher_id": teacher_id if is_admin() else None,
         **view_data,
@@ -1591,6 +1700,7 @@ def get_all_classes_admin():
         class_key = f"{row['class_name']} ({row['semester']})"
         result[class_key] = {
             "id": row["id"],
+            "teacher_id": row["teacher_id"],
             "class_name": row["class_name"],
             "subject": row["subject"],
             "semester": row["semester"],
@@ -1614,6 +1724,7 @@ def students_page():
     if is_admin():
         selected_class = request.args.get("class", "all")
         selected_year = request.args.get("year", "all")
+        selected_semester = request.args.get("semester", "all")
         selected_tier = request.args.get("tier", "")
         selected_subject = request.args.get("subject", "all")
         search_query = request.args.get("search", "").strip()
@@ -1627,9 +1738,9 @@ def students_page():
         page = to_int(request.args.get("page"), 1, 1, 100000)
         per_page = to_int(request.args.get("per_page"), 25, 1, 100)
 
-        all_rows = get_all_students_for_admin(None if selected_class == "all" else selected_class)
+        raw_rows = get_all_students_for_admin(None if selected_class == "all" else selected_class)
 
-        for row in all_rows:
+        for row in raw_rows:
             row["sex"] = "M" if row["sex"] == "1" else "F"
             row["has_marks"] = row["risk_tier"] is not None
             row["risk_tier"] = row["risk_tier"] or "Pending"
@@ -1640,14 +1751,42 @@ def students_page():
             row["semester"] = row["semester"] or "—"
             row["class_key"] = f"{row['class_name']} ({row['semester']})" if row["semester"] != "—" else row["class_name"]
 
-        all_class_names = sorted(set(r["class_name"] for r in all_rows))
-        available_years = sorted(set(r["semester"].split()[-1] for r in all_rows if r["semester"] != "—"), reverse=True)
-        available_subjects_admin = sorted(set(r["subject"] for r in all_rows if r["subject"] != "—"))
+        # Each dropdown's options are scoped by every OTHER active filter (never by itself),
+        # so Class/Year/Semester/Subject mutually narrow each other — same model as the
+        # lecturer branch's _scoped() helper, adapted here to operate on a flat row list.
+        def _scoped_admin(exclude):
+            result = raw_rows
+            if exclude != "class" and selected_class != "all":
+                result = [r for r in result if r["class_name"] == selected_class]
+            if exclude != "year" and selected_year != "all":
+                result = [r for r in result if r["semester"].split()[-1] == selected_year]
+            if exclude != "semester" and selected_semester != "all":
+                result = [r for r in result if r["semester"] == selected_semester]
+            if exclude != "subject" and selected_subject != "all":
+                result = [r for r in result if r["subject"] == selected_subject]
+            return result
 
-        if selected_year != "all":
-            all_rows = [r for r in all_rows if r["semester"].split()[-1] == selected_year]
-        if selected_subject != "all":
-            all_rows = [r for r in all_rows if r["subject"] == selected_subject]
+        all_class_names = sorted(set(r["class_name"] for r in _scoped_admin("class")))
+        available_years = sorted(set(
+            r["semester"].split()[-1] for r in _scoped_admin("year") if r["semester"] != "—"
+        ), reverse=True)
+        available_semesters_admin = sorted(
+            set(r["semester"] for r in _scoped_admin("semester") if r["semester"] != "—"),
+            key=semester_sort_key, reverse=True
+        )
+        available_subjects_admin = sorted(set(
+            r["subject"] for r in _scoped_admin("subject") if r["subject"] != "—"
+        ))
+
+        all_rows = _scoped_admin(None)
+
+        absence_min = request.args.get("absence_min", type=int)
+        absence_max = request.args.get("absence_max", type=int)
+        if absence_min is not None:
+            all_rows = [r for r in all_rows if r["absences"] is not None and r["absences"] >= absence_min]
+        if absence_max is not None:
+            all_rows = [r for r in all_rows if r["absences"] is not None and r["absences"] <= absence_max]
+
         if selected_tier:
             if selected_tier == "medium-high":
                 all_rows = [r for r in all_rows if r["risk_tier"] in ("Medium", "High")]
@@ -1677,10 +1816,14 @@ def students_page():
             selected_class=selected_class,
             available_years=available_years,
             selected_year=selected_year,
+            available_semesters=available_semesters_admin,
+            selected_semester=selected_semester,
             available_subjects=available_subjects_admin,
             selected_subject=selected_subject,
             selected_tier=selected_tier,
             search_query=search_query,
+            absence_min=absence_min,
+            absence_max=absence_max,
             total_count=total_count,
             at_risk_count=at_risk_count,
             at_risk_percentage=at_risk_percentage,
@@ -1700,6 +1843,7 @@ def students_page():
     class_names = list(classes_store.keys())
     selected_class = request.args.get("class", "all")
     selected_year = request.args.get("year", "all")
+    selected_semester = request.args.get("semester", "all")
     selected_tier = request.args.get("tier", "")
     selected_subject = request.args.get("subject", "all")
     search_query = request.args.get("search", "").strip()
@@ -1712,15 +1856,40 @@ def students_page():
     page = to_int(request.args.get("page"), 1, 1, 100000)
     per_page = to_int(request.args.get("per_page"), 25, 1, 100)
 
+    # Each dropdown's options are scoped by every OTHER filter currently selected
+    # (but never by itself), so Class/Year/Semester mutually narrow each other.
+
+    def _scoped(exclude):
+        """classes_store filtered by every selected filter EXCEPT the one named in exclude."""
+        result = classes_store
+        if exclude != "class" and selected_class != "all":
+            result = {k: v for k, v in result.items() if k == selected_class}
+        if exclude != "year" and selected_year != "all":
+            result = {k: v for k, v in result.items() if v["semester"].split()[-1] == selected_year}
+        if exclude != "semester" and selected_semester != "all":
+            result = {k: v for k, v in result.items() if v["semester"] == selected_semester}
+        if exclude != "subject" and selected_subject != "all":
+            result = {k: v for k, v in result.items() if v.get("subject") == selected_subject}
+        return result
+
+    class_names = sorted(_scoped("class").keys())
     available_years = sorted(set(
-        info["semester"].split()[-1] for info in classes_store.values()
+        info["semester"].split()[-1] for info in _scoped("year").values()
     ), reverse=True)
+    available_semesters = sorted(
+        set(info["semester"] for info in _scoped("semester").values()),
+        key=semester_sort_key, reverse=True
+    )
+
+    year_filtered_classes = _scoped("subject")
 
     all_students = []
     for key, info in classes_store.items():
         if selected_class != "all" and key != selected_class:
             continue
         if selected_year != "all" and info["semester"].split()[-1] != selected_year:
+            continue
+        if selected_semester != "all" and info["semester"] != selected_semester:
             continue
         if selected_subject != "all" and info.get("subject") != selected_subject:
             continue
@@ -1783,9 +1952,11 @@ def students_page():
         selected_class=selected_class,
         available_years=available_years,
         selected_year=selected_year,
+        available_semesters=available_semesters,
+        selected_semester=selected_semester,
         selected_tier=selected_tier,
         selected_subject=selected_subject,
-        available_subjects=get_available_subjects(classes_store),
+        available_subjects=get_available_subjects(year_filtered_classes),
         absence_min=absence_min,
         absence_max=absence_max,
         search_query=search_query,
@@ -1821,13 +1992,19 @@ def download_template():
 
 @app.route("/dashboard/export-csv/<int:class_id>")
 def export_class_csv(class_id):
-    teacher_id = session["user_id"]
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
-    cursor.execute(
-        "SELECT class_name, semester FROM classes WHERE id = %s AND teacher_id = %s",
-        (class_id, teacher_id),
-    )
+    if is_admin():
+        cursor.execute(
+            "SELECT class_name, semester FROM classes WHERE id = %s",
+            (class_id,),
+        )
+    else:
+        teacher_id = session["user_id"]
+        cursor.execute(
+            "SELECT class_name, semester FROM classes WHERE id = %s AND teacher_id = %s",
+            (class_id, teacher_id),
+        )
     row = cursor.fetchone()
     cursor.close()
     conn.close()
@@ -1875,8 +2052,11 @@ def export_student_pdf(class_name, student_id):
     from reportlab.lib.units import mm
     from reportlab.pdfgen import canvas
 
-    teacher_id = session["user_id"]
-    classes_store = get_teacher_classes(teacher_id)
+    if is_admin():
+        classes_store = get_all_classes_admin()
+    else:
+        teacher_id = session["user_id"]
+        classes_store = get_teacher_classes(teacher_id)
 
     if class_name not in classes_store:
         flash("Class not found or you don't have permission to export it.")
@@ -1892,6 +2072,27 @@ def export_student_pdf(class_name, student_id):
 
     student = student_row.iloc[0]
 
+    # Staleness check: same logic as Student Detail page — has the master
+    # data been edited more recently than this prediction was calculated?
+    actual_class_name = class_info["class_name"]
+    is_stale = False
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        "SELECT updated_at FROM students_master WHERE student_id = %s AND class_name = %s",
+        (student_id, actual_class_name),
+    )
+    master_row = cursor.fetchone()
+    cursor.execute(
+        "SELECT updated_at FROM students WHERE class_id = %s AND student_number = %s",
+        (class_info["id"], student_id),
+    )
+    prediction_row = cursor.fetchone()
+    cursor.close()
+    conn.close()
+    if master_row and prediction_row and master_row["updated_at"] and prediction_row["updated_at"]:
+        is_stale = master_row["updated_at"] > prediction_row["updated_at"]
+
     buf = io_module.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
     width, height = A4
@@ -1904,6 +2105,13 @@ def export_student_pdf(class_name, student_id):
     c.drawString(20 * mm, height - 39 * mm, f"Class: {class_name}")
 
     y = height - 55 * mm
+
+    if is_stale:
+        c.setFont("Helvetica-Oblique", 9)
+        c.setFillColorRGB(0.72, 0.53, 0.07)
+        c.drawString(20 * mm, y, "⚠ Master data for this student was updated after this prediction was calculated.")
+        c.setFillColorRGB(0, 0, 0)
+        y -= 8 * mm
     c.setFont("Helvetica-Bold", 13)
     c.drawString(20 * mm, y, f"Student ID: S-{student_id:04d}")
     y -= 10 * mm
@@ -2641,7 +2849,28 @@ def student_detail(class_name, student_id):
     actual_class_name = classes_store[class_name]["class_name"]
     progress = get_student_progress(classes_store, actual_class_name, student_id)
 
-    return render_template("student_detail.html", student=student, class_name=class_name, risk_color=risk_color, risk_explanation=risk_explanation, progress=progress)
+    # Staleness check: has the admin updated this student's master data
+    # more recently than this class's prediction was last calculated?
+    is_stale = False
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        "SELECT updated_at FROM students_master WHERE student_id = %s AND class_name = %s",
+        (student_id, actual_class_name),
+    )
+    master_row = cursor.fetchone()
+    cursor.execute(
+        "SELECT updated_at FROM students WHERE class_id = %s AND student_number = %s",
+        (classes_store[class_name]["id"], student_id),
+    )
+    prediction_row = cursor.fetchone()
+    cursor.close()
+    conn.close()
+
+    if master_row and prediction_row and master_row["updated_at"] and prediction_row["updated_at"]:
+        is_stale = master_row["updated_at"] > prediction_row["updated_at"]
+
+    return render_template("student_detail.html", student=student, class_name=class_name, risk_color=risk_color, risk_explanation=risk_explanation, progress=progress, is_stale=is_stale)
 
 EDITABLE_STUDENT_FIELDS = {
     "absences": {"type": "int", "min": 0, "max": 365},

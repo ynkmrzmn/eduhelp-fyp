@@ -47,41 +47,50 @@
     {{ unique_student_count }} students &middot; Monitor and manage student risk across all classes
 </p>
 
-<form method="GET" action="/students" class="students-filter-row" id="filterForm">
-    <select name="class" id="classFilterSelect" onchange="handleClassChange(this)" class="filter-pill">
-    <option value="all" {% if selected_class == "all" %}selected{% endif %}>All Classes</option>
-    {% for class_name in class_names %}
-    <option value="{{ class_name }}" {% if selected_class == class_name %}selected{% endif %}>{{ class_name.split('(')[0].strip() }}</option>
-    {% endfor %}
-</select>
+<form method="GET" action="/students" id="filterForm">
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:14px;">
+        <select name="class" id="classFilterSelect" onchange="handleClassChange(this)" class="filter-pill">
+            <option value="all" {% if selected_class == "all" %}selected{% endif %}>All Classes</option>
+            {% for class_name in class_names %}
+            <option value="{{ class_name }}" {% if selected_class == class_name %}selected{% endif %}>{{ class_name.split('(')[0].strip() }}</option>
+            {% endfor %}
+        </select>
 
-    <select name="year" id="yearFilterSelect" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
-        <option value="all" {% if selected_year == "all" %}selected{% endif %}>All Years</option>
-        {% for year in available_years %}
-        <option value="{{ year }}" {% if selected_year == year %}selected{% endif %}>{{ year }}</option>
-        {% endfor %}
-    </select>
+        <select name="year" id="yearFilterSelect" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+            <option value="all" {% if selected_year == "all" %}selected{% endif %}>All Years</option>
+            {% for year in available_years %}
+            <option value="{{ year }}" {% if selected_year == year %}selected{% endif %}>{{ year }}</option>
+            {% endfor %}
+        </select>
 
-    <select name="subject" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
-        <option value="all" {% if selected_subject == "all" %}selected{% endif %}>All Subjects</option>
-        {% for subj in available_subjects %}
-        <option value="{{ subj }}" {% if selected_subject == subj %}selected{% endif %}>{{ subj }}</option>
-        {% endfor %}
-    </select>
+        <select name="semester" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+            <option value="all" {% if selected_semester == "all" %}selected{% endif %}>All Semesters</option>
+            {% for sem in available_semesters %}
+            <option value="{{ sem }}" {% if selected_semester == sem %}selected{% endif %}>{{ sem }}</option>
+            {% endfor %}
+        </select>
 
-    <select name="tier" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
-        <option value="" {% if selected_tier == "" %}selected{% endif %}>All Risk Tiers</option>
-        <option value="Low" {% if selected_tier == "Low" %}selected{% endif %}>Low Risk</option>
-        <option value="Medium" {% if selected_tier == "Medium" %}selected{% endif %}>Medium Risk</option>
-        <option value="medium-high" {% if selected_tier == "medium-high" %}selected{% endif %}>Medium & High Risk</option>
-        <option value="High" {% if selected_tier == "High" %}selected{% endif %}>High Risk</option>
-    </select>
+        <select name="subject" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+            <option value="all" {% if selected_subject == "all" %}selected{% endif %}>All Subjects</option>
+            {% for subj in available_subjects %}
+            <option value="{{ subj }}" {% if selected_subject == subj %}selected{% endif %}>{{ subj }}</option>
+            {% endfor %}
+        </select>
 
-    {% if selected_class != "all" or selected_year != "all" or selected_subject != "all" or selected_tier != "" or search_query %}
-    <a href="/students" class="filter-pill" style="color:var(--ink-muted); border-style:dashed; text-decoration:none; display:flex; align-items:center;">Clear filters ✕</a>
-    {% endif %}
+        <select name="tier" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+            <option value="" {% if selected_tier == "" %}selected{% endif %}>All Risk Tiers</option>
+            <option value="Low" {% if selected_tier == "Low" %}selected{% endif %}>Low Risk</option>
+            <option value="Medium" {% if selected_tier == "Medium" %}selected{% endif %}>Medium Risk</option>
+            <option value="medium-high" {% if selected_tier == "medium-high" %}selected{% endif %}>Medium & High Risk</option>
+            <option value="High" {% if selected_tier == "High" %}selected{% endif %}>High Risk</option>
+        </select>
 
-    <div style="flex:1; min-width:200px; position:relative;">
+        {% if selected_class != "all" or selected_year != "all" or selected_semester != "all" or selected_subject != "all" or selected_tier != "" or search_query %}
+        <a href="/students" class="filter-pill" style="color:var(--ink-muted); border-style:dashed; text-decoration:none; display:flex; align-items:center; justify-content:center; white-space:nowrap;">Clear filters ✕</a>
+        {% endif %}
+    </div>
+
+    <div style="position:relative; margin-bottom:20px;">
         <img src="{{ url_for('static', filename='icons/search-icon.svg') }}" width="14" style="position:absolute; left:16px; top:50%; transform:translateY(-50%);">
         <input type="text" name="search" value="{{ search_query }}" placeholder="Search by student ID..." class="filter-pill" style="width:100%; padding-left:38px;">
     </div>

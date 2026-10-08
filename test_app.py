@@ -853,3 +853,270 @@ def test_lecturer_upload_rejects_student_id_not_in_master(logged_in_client):
     )
     assert b"not found in the master database" in response.data
     assert b"confirm with the Admin" in response.data
+
+def test_admin_can_export_csv_for_any_lecturer_class(logged_in_client, admin_user, client, test_user):
+    """Admin must be able to export CSV for a class owned by a different lecturer."""
+    _seed_master_students(test_user["id"], "Admin CSV Export Test", num_students=3)
+    excel_bytes = _build_valid_excel_bytes(num_students=3)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Admin CSV Export Test", "subject": "Mathematics",
+            "semester_month": "January", "semester_year": "2028",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    from app import get_db_connection
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute("SELECT id FROM classes WHERE class_name = %s", ("Admin CSV Export Test",))
+    class_id = cursor.fetchone()["id"]
+    cursor.close()
+    conn.close()
+
+    client.post(
+        "/login",
+        data={"email": admin_user["email"], "password": admin_user["password"], "remember_me": "on"},
+        follow_redirects=True,
+    )
+    response = client.get(f"/dashboard/export-csv/{class_id}")
+    assert response.status_code == 200
+    assert response.mimetype == "text/csv"
+
+
+def test_admin_can_export_pdf_for_any_lecturer_class(logged_in_client, admin_user, client, test_user):
+    """Admin must be able to export a student's PDF report for a class owned by a
+    different lecturer."""
+    _seed_master_students(test_user["id"], "Admin PDF Export Test", num_students=3)
+    excel_bytes = _build_valid_excel_bytes(num_students=3)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Admin PDF Export Test", "subject": "Mathematics",
+            "semester_month": "February", "semester_year": "2028",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    client.post(
+        "/login",
+        data={"email": admin_user["email"], "password": admin_user["password"], "remember_me": "on"},
+        follow_redirects=True,
+    )
+    response = client.get("/student/Admin PDF Export Test (February 2028)/1/export-pdf")
+    assert response.status_code == 200
+    assert response.mimetype == "application/pdf"
+
+# ---------- FILTER SYMMETRY (ADMIN) ----------
+
+def test_admin_students_subject_filter_narrows_class_dropdown(logged_in_client, admin_user, client, test_user):
+    """Selecting a Subject on the Admin Students page must narrow the Class
+    dropdown to only classes that teach that subject."""
+    _seed_master_students(test_user["id"], "Subject Narrow A", num_students=3)
+    _seed_master_students(test_user["id"], "Subject Narrow B", num_students=3)
+
+    excel_a = _build_valid_excel_bytes(num_students=3)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Subject Narrow A", "subject": "Mathematics",
+            "semester_month": "January", "semester_year": "2029",
+            "consent": "on", "csv_file": (excel_a, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+    excel_b = _build_valid_excel_bytes(num_students=3)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Subject Narrow B", "subject": "Science",
+            "semester_month": "January", "semester_year": "2029",
+            "consent": "on", "csv_file": (excel_b, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    client.post(
+        "/login",
+        data={"email": admin_user["email"], "password": admin_user["password"], "remember_me": "on"},
+        follow_redirects=True,
+    )
+    response = client.get("/students?subject=Mathematics", follow_redirects=True)
+    assert b"Subject Narrow A" in response.data
+    assert b"Subject Narrow B" not in response.data
+
+
+def test_admin_students_class_filter_narrows_year_dropdown(logged_in_client, admin_user, client, test_user):
+    """Selecting a Class on the Admin Students page must narrow the Year
+    dropdown to only years that class was actually taught in."""
+    _seed_master_students(test_user["id"], "Year Narrow Test", num_students=3)
+    excel_bytes = _build_valid_excel_bytes(num_students=3)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Year Narrow Test", "subject": "Mathematics",
+            "semester_month": "January", "semester_year": "2030",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    client.post(
+        "/login",
+        data={"email": admin_user["email"], "password": admin_user["password"], "remember_me": "on"},
+        follow_redirects=True,
+    )
+    response = client.get("/students?class=Year Narrow Test", follow_redirects=True)
+    assert response.status_code == 200
+    assert b"2030" in response.data
+
+
+# ---------- STALENESS INDICATOR ----------
+
+def test_student_detail_shows_no_staleness_notice_when_unedited(logged_in_client, test_user):
+    """A student whose master data has not been edited since their prediction
+    was calculated must NOT show a staleness warning."""
+    _seed_master_students(test_user["id"], "Staleness Clean Test", num_students=3)
+    excel_bytes = _build_valid_excel_bytes(num_students=3)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Staleness Clean Test", "subject": "Mathematics",
+            "semester_month": "January", "semester_year": "2031",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+    response = logged_in_client.get("/student/Staleness Clean Test (January 2031)/1")
+    assert b"Master data for this student was updated" not in response.data
+
+
+def test_student_detail_shows_staleness_notice_after_admin_edit(logged_in_client, admin_user, client, test_user):
+    """After an Admin edits a student's master data post-prediction, the
+    Student Detail page must show a staleness warning."""
+    import time
+
+    _seed_master_students(test_user["id"], "Staleness Dirty Test", num_students=3)
+    excel_bytes = _build_valid_excel_bytes(num_students=3)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Staleness Dirty Test", "subject": "Mathematics",
+            "semester_month": "January", "semester_year": "2032",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    time.sleep(1.5)  # ensure the admin edit's timestamp is strictly later (TIMESTAMP has 1s resolution)
+
+    client.post(
+        "/login",
+        data={"email": admin_user["email"], "password": admin_user["password"], "remember_me": "on"},
+        follow_redirects=True,
+    )
+    client.post(
+        "/admin/student/Staleness Dirty Test (January 2032)/1/edit",
+        data={"Mjob": "updated_job"},
+    )
+
+    response = client.get("/student/Staleness Dirty Test (January 2032)/1")
+    assert b"Master data for this student was updated" in response.data
+
+
+# ---------- AUDIT LOG FIELD-LEVEL DETAIL ----------
+
+def test_admin_edit_logs_field_level_changes(logged_in_client, admin_user, client, test_user):
+    """The security/audit log entry for an admin student edit must record
+    the specific field and its old/new values, not just 'student edited'."""
+    _seed_master_students(test_user["id"], "Audit Detail Test", num_students=3)
+    excel_bytes = _build_valid_excel_bytes(num_students=3)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Audit Detail Test", "subject": "Mathematics",
+            "semester_month": "January", "semester_year": "2033",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    client.post(
+        "/login",
+        data={"email": admin_user["email"], "password": admin_user["password"], "remember_me": "on"},
+        follow_redirects=True,
+    )
+    client.post(
+        "/admin/student/Audit Detail Test (January 2033)/1/edit",
+        data={"Mjob": "brand_new_job"},
+    )
+
+    from app import get_db_connection
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        "SELECT detail FROM security_events WHERE event = 'master_student_edited' ORDER BY id DESC LIMIT 1"
+    )
+    row = cursor.fetchone()
+    cursor.close()
+    conn.close()
+
+    assert row is not None
+    assert "Mjob" in row["detail"]
+    assert "brand_new_job" in row["detail"]
+    assert "→" in row["detail"]
+
+
+def test_admin_edit_with_no_actual_change_does_not_log(logged_in_client, admin_user, client, test_user):
+    """Submitting the edit form with values identical to the current ones
+    must not create a misleading audit log entry."""
+    _seed_master_students(test_user["id"], "No Change Test", num_students=3)
+    excel_bytes = _build_valid_excel_bytes(num_students=3)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "No Change Test", "subject": "Mathematics",
+            "semester_month": "January", "semester_year": "2034",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    client.post(
+        "/login",
+        data={"email": admin_user["email"], "password": admin_user["password"], "remember_me": "on"},
+        follow_redirects=True,
+    )
+    response = client.post(
+        "/admin/student/No Change Test (January 2034)/1/edit",
+        data={"Mjob": "other"},  # matches the seeded default value
+        follow_redirects=True,
+    )
+    assert b"No changes were submitted" in response.data
+
+def test_admin_students_zero_match_combination_shows_empty_state(logged_in_client, admin_user, client, test_user):
+    """A Year/Subject combination matching zero classes must show a clear
+    empty state, not an error, and the page must still render normally."""
+    _seed_master_students(test_user["id"], "Zero Match Test", num_students=3)
+    excel_bytes = _build_valid_excel_bytes(num_students=3)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Zero Match Test", "subject": "Mathematics",
+            "semester_month": "January", "semester_year": "2035",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    client.post(
+        "/login",
+        data={"email": admin_user["email"], "password": admin_user["password"], "remember_me": "on"},
+        follow_redirects=True,
+    )
+    response = client.get("/students?year=2035&subject=History", follow_redirects=True)
+    assert response.status_code == 200
+    assert b"No students found" in response.data

@@ -29,7 +29,6 @@
     <nav class="settings-nav" id="settingsNav">
         <a href="#profile" data-target="profile">Profile</a>
         <a href="#model" data-target="model">Prediction Model</a>
-        <a href="#notifications" data-target="notifications">Lecturer Notifications</a>
         <a href="#email-reminders" data-target="email-reminders">Student Email Reminders</a>
         <a href="#dashboard-prefs" data-target="dashboard-prefs">Dashboard Preferences</a>
     </nav>
@@ -64,16 +63,6 @@
         </div>
 
         <form method="POST" action="/settings">
-            <div id="notifications" class="settings-section">
-                <div class="settings-card">
-                    <h2>Lecturer Notifications</h2>
-                    <p class="desc">Choose which alerts you would like to receive.</p>
-<label style="display:block; margin-bottom:12px; font-size:14px;"><input type="checkbox" name="notify_at_risk" {% if teacher_settings.notify_at_risk %}checked{% endif %}> At-risk students identified</label>
-<label style="display:block; margin-bottom:12px; font-size:14px;"><input type="checkbox" name="notify_warnings" {% if teacher_settings.notify_warnings %}checked{% endif %}> Dataset validation issues</label>
-<label style="display:block; font-size:14px;"><input type="checkbox" name="notify_performance" {% if teacher_settings.notify_performance %}checked{% endif %}> Significant changes in student performance</label>
-                </div>
-            </div>
-
             <div id="email-reminders" class="settings-section">
                 <div class="settings-card">
                     <h2>Student Email Reminders</h2>
