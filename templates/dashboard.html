@@ -2,7 +2,7 @@
 {% block title %}Dashboard - EduHelp{% endblock %}
 {% block content %}
 <style>
-    .filter-row { display: flex; gap: 10px; flex-wrap: wrap; margin: 28px 0 24px; }
+    .filter-row { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0 24px; }
     .filter-pill {
         padding: 9px 16px; border-radius: 6px; border: 1px solid var(--line);
         font-size: 13px; background: var(--card); color: var(--ink);
@@ -11,6 +11,8 @@
     .filter-pill-active { background: var(--ink); color: var(--card); border-color: var(--ink); }
 
     .dash-stat-strip { display: flex; flex-wrap: wrap; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-bottom: 40px; }
+    .dash-stat-strip-scroll { display: flex; flex-wrap: nowrap; overflow-x: auto; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-bottom: 40px; }
+    .dash-stat-strip-scroll .dash-stat-block { flex: 0 0 auto; min-width: 140px; }
     .dash-stat-block { flex: 1; min-width: 160px; padding: 18px 26px; border-left: 1px solid var(--line); text-decoration: none; color: inherit; display: block; }
     .dash-stat-block:first-child { border-left: none; }
     .dash-stat-label { font-size: 12px; color: var(--ink-muted); margin-bottom: 6px; }
@@ -49,33 +51,98 @@
 <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap;">
     <div>
 <h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">
-    {% if current_class_id %}{{ current_class_name }}{% if not is_admin %} &mdash; {{ selected_class.split('(')[-1].rstrip(')') }}{% endif %}
+    {% if current_class_id or current_class_name %}{{ current_class_name }}{% if not is_admin %} &mdash; {{ selected_class.split('(')[-1].rstrip(')') }}{% endif %}
     {% elif selected_class.startswith('semester:') %}{{ selected_class.replace('semester:', '') }}
     {% elif selected_class.startswith('subject:') %}{{ selected_class.replace('subject:', '') }}
     {% elif selected_class.startswith('year:') %}{{ selected_class.replace('year:', '') }}
     {% else %}Dashboard{% endif %}
 </h1>
-        <p style="color:var(--ink-muted); font-size:14px; margin:0;">
-            {% if current_class_id %}Trends, distribution and risk factors for this class.
-            {% elif selected_class.startswith('semester:') %}Trends, distribution and risk factors across all classes in {{ selected_class.replace('semester:', '') }}.
-            {% elif selected_class.startswith('year:') %}Trends, distribution and risk factors across all classes in {{ selected_class.replace('year:', '') }}.
-            {% else %}A closer look at trends, distribution and the factors behind the model's predictions.{% endif %}
-        </p>
+        {% if current_class_id %}
+        <p style="color:var(--ink-muted); font-size:14px; margin:0;">Trends, distribution and risk factors for this class.</p>
+        {% elif selected_class.startswith('semester:') %}
+        <p style="color:var(--ink-muted); font-size:14px; margin:0;">Trends, distribution and risk factors across all classes in {{ selected_class.replace('semester:', '') }}.</p>
+        {% elif selected_class.startswith('year:') %}
+        <p style="color:var(--ink-muted); font-size:14px; margin:0;">Trends, distribution and risk factors across all classes in {{ selected_class.replace('year:', '') }}.</p>
+        {% endif %}
     </div>
     {% if current_class_id %}
     <div style="display:flex; gap:10px; flex-shrink:0;">
-        <a href="/dashboard/export-csv/{{ current_class_id }}" style="background:var(--blue); color:white; text-decoration:none; padding:10px 18px; border-radius:8px; font-weight:600; font-size:14px; display:inline-flex; align-items:center;">
-            Export CSV
-        </a>
-        {% if high_count > 0 and not is_admin %}
-        <button type="button" onclick="if(confirm('This will email the academic advisor of each High-risk student in {{ current_class_name }}. Are you sure?')) { document.getElementById('dashboardNotifyForm').submit(); }" style="background:var(--amber);">
-            Notify Advisors (High Risk)
-        </button>
+        {% if not is_admin %}
+        <div style="position:relative; display:inline-block;">
+            <button type="button" onclick="document.getElementById('notifyDropdown').style.display = document.getElementById('notifyDropdown').style.display === 'none' ? 'block' : 'none';" style="background:var(--amber); color:var(--card); border:none; text-decoration:none; padding:10px 18px; border-radius:8px; font-weight:600; font-size:14px; display:inline-flex; align-items:center; cursor:pointer;">
+                Notify &#9662;
+            </button>
+            <div id="notifyDropdown" style="display:none; position:absolute; top:calc(100% + 6px); right:0; background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 4px 16px rgba(0,0,0,0.12); min-width:200px; z-index:50; overflow:hidden;">
+                {% if high_count > 0 %}
+                <a href="javascript:void(0)" onclick="if(confirm('This will email the academic advisor of each High-risk student in {{ current_class_name }}. Are you sure?')) { document.getElementById('dashboardNotifyForm').submit(); }" style="display:block; padding:10px 16px; color:var(--ink); text-decoration:none; font-size:14px; cursor:pointer;" onmouseover="this.style.background='var(--bg)'" onmouseout="this.style.background='transparent'">
+                    Notify Advisors
+                </a>
+                {% endif %}
+                <a href="javascript:void(0)" onclick="if(confirm('This will email attendance/support reminders to flagged students in {{ current_class_name }}. Are you sure?')) { document.getElementById('dashboardNotifyStudentsForm').submit(); }" style="display:block; padding:10px 16px; color:var(--ink); text-decoration:none; font-size:14px; border-top:1px solid var(--line); cursor:pointer;" onmouseover="this.style.background='var(--bg)'" onmouseout="this.style.background='transparent'">
+                    Notify Students by Absence
+                </a>
+                {% if high_count > 0 %}
+                <a href="javascript:void(0)" onclick="if(confirm('This will email a direct check-in message to High-risk students in {{ current_class_name }} who aren\'t already covered by the attendance reminder. Are you sure?')) { document.getElementById('dashboardNotifyHighRiskForm').submit(); }" style="display:block; padding:10px 16px; color:var(--ink); text-decoration:none; font-size:14px; border-top:1px solid var(--line); cursor:pointer;" onmouseover="this.style.background='var(--bg)'" onmouseout="this.style.background='transparent'">
+                    Notify High Risk Student
+                </a>
+                {% endif %}
+            </div>
+        </div>
         <form id="dashboardNotifyForm" method="POST" action="/notify-advisors/{{ current_class_id }}" style="display:none;"></form>
+        <form id="dashboardNotifyStudentsForm" method="POST" action="/notify-students/{{ current_class_id }}" style="display:none;"></form>
+        <form id="dashboardNotifyHighRiskForm" method="POST" action="/notify-high-risk/{{ current_class_id }}" style="display:none;"></form>
         {% endif %}
-        <button type="button" onclick="showDeleteConfirm('{{ current_class_id }}', '{{ current_class_name }}')" style="background:var(--red);">
-            Delete Class
-        </button>
+
+        <div style="position:relative; display:inline-block;">
+            <button type="button" onclick="document.getElementById('exportDropdown').style.display = document.getElementById('exportDropdown').style.display === 'none' ? 'block' : 'none';" style="background:var(--blue); color:var(--card); border:none; text-decoration:none; padding:10px 18px; border-radius:8px; font-weight:600; font-size:14px; display:inline-flex; align-items:center; cursor:pointer;">
+                Export &#9662;
+            </button>
+            <div id="exportDropdown" style="display:none; position:absolute; top:calc(100% + 6px); right:0; background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 4px 16px rgba(0,0,0,0.12); min-width:190px; z-index:50; overflow:hidden;">
+                <a href="javascript:void(0)" onclick="handleExportChoice('pdf')" style="display:block; padding:10px 16px; color:var(--ink); text-decoration:none; font-size:14px; cursor:pointer;" onmouseover="this.style.background='var(--bg)'" onmouseout="this.style.background='transparent'">
+                    Export PDF
+                </a>
+                <a href="javascript:void(0)" onclick="handleExportChoice('excel')" style="display:block; padding:10px 16px; color:var(--ink); text-decoration:none; font-size:14px; border-top:1px solid var(--line); cursor:pointer;" onmouseover="this.style.background='var(--bg)'" onmouseout="this.style.background='transparent'">
+                    Export Excel
+                </a>
+            </div>
+        </div>
+
+        <div style="position:relative; display:inline-block;">
+            <button type="button" onclick="document.getElementById('optionsDropdown').style.display = document.getElementById('optionsDropdown').style.display === 'none' ? 'block' : 'none';" style="background:var(--ink); color:var(--card); border:none; text-decoration:none; padding:10px 18px; border-radius:8px; font-weight:600; font-size:14px; display:inline-flex; align-items:center; cursor:pointer;">
+                Options &#9662;
+            </button>
+            <div id="optionsDropdown" style="display:none; position:absolute; top:calc(100% + 6px); right:0; background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 4px 16px rgba(0,0,0,0.12); min-width:190px; z-index:50; overflow:hidden;">
+                {% if not is_admin %}
+                <a href="/import?class_name={{ current_class_name | urlencode }}&subject={{ (current_class_subject or '') | urlencode }}&semester_month={{ current_class_semester.rsplit(' ', 1)[0] | urlencode }}&semester_year={{ current_class_semester.rsplit(' ', 1)[-1] }}" style="display:block; padding:10px 16px; color:var(--ink); text-decoration:none; font-size:14px;" onmouseover="this.style.background='var(--bg)'" onmouseout="this.style.background='transparent'">
+                    Update Class Data
+                </a>
+                {% endif %}
+                <a href="javascript:void(0)" onclick="showDeleteConfirm('{{ current_class_id }}', '{{ current_class_name }}')" style="display:block; padding:10px 16px; color:var(--red); text-decoration:none; font-size:14px; font-weight:600;{% if not is_admin %} border-top:1px solid var(--line);{% endif %}" onmouseover="this.style.background='var(--bg)'" onmouseout="this.style.background='transparent'">
+                    Delete Class Data
+                </a>
+            </div>
+        </div>
+        <script>
+            var pendingExportKind = null;
+            function handleExportChoice(kind) {
+                pendingExportKind = kind;
+                document.getElementById('exportConfirmModal').style.display = 'flex';
+            }
+            function confirmExportChoice(tier) {
+                document.getElementById('exportConfirmModal').style.display = 'none';
+                var base = pendingExportKind === "pdf" ? "/dashboard/export-pdf/{{ current_class_id }}" : "/dashboard/export-excel/{{ current_class_id }}";
+                window.location.href = tier ? base + "?tier=" + tier : base;
+            }
+            document.addEventListener('click', function(e) {
+                ['optionsDropdown', 'notifyDropdown', 'exportDropdown'].forEach(function(id) {
+                    const dropdown = document.getElementById(id);
+                    const wrapper = dropdown ? dropdown.closest('div[style*="position:relative"]') : null;
+                    if (dropdown && wrapper && !wrapper.contains(e.target)) {
+                        dropdown.style.display = 'none';
+                    }
+                });
+            });
+        </script>
     </div>
     {% endif %}
 </div>
@@ -90,6 +157,174 @@
 {% endif %}
 {% set context_year = context_full_semester.split()[-1] if context_full_semester else (selected_class.replace('year:', '') if selected_class.startswith('year:') else '') %}
 
+{% if is_admin %}
+<style>
+    .admin-gender-row { margin-bottom: 22px; }
+    .admin-gender-row:last-child { margin-bottom: 0; }
+    .admin-gender-row-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+    .admin-gender-row-name { font-size: 14px; font-weight: 600; color: var(--ink); }
+    .admin-gender-row-pct { font-family: var(--serif); font-size: 20px; font-weight: 600; }
+    .admin-gender-row-count { font-size: 12px; color: var(--ink-muted); margin-top: 4px; }
+    .admin-gender-track { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+    .admin-gender-fill { height: 100%; border-radius: 999px; transition: width 0.8s cubic-bezier(0.22, 1, 0.36, 1); }
+</style>
+<div class="filter-row">
+    <a href="/dashboard" class="filter-pill {{ 'filter-pill-active' if selected_class == 'overall' }}">Overall</a>
+
+    <select onchange="if (this.value) { location.href = '/dashboard?class=' + encodeURIComponent(this.value); }" class="filter-pill">
+        <option value="">Select Class</option>
+        {% for cname in master_class_names %}
+        <option value="{{ cname }}" {% if selected_class == cname %}selected{% endif %}>{{ cname }}</option>
+        {% endfor %}
+    </select>
+</div>
+
+<div class="dash-stat-strip-scroll">
+    <a href="{{ '/students?class=' + (current_class_name | urlencode) if current_class_name else '/students' }}" class="dash-stat-block dash-stat-clickable">
+        <div class="dash-stat-label">Total students</div>
+        <div class="dash-stat-num">{{ total_students }}</div>
+        <div class="dash-stat-sub">Across {{ unique_class_names }} class{{ 'es' if unique_class_names != 1 else '' }}</div>
+    </a>
+    {% if class_size_comparison %}
+    {% for row in class_size_comparison %}
+    <a href="/dashboard?class={{ row.class_name | urlencode }}" class="dash-stat-block dash-stat-clickable">
+        <div class="dash-stat-label">{{ row.class_name }}</div>
+        <div class="dash-stat-num">{{ row.count }}</div>
+        <div class="dash-stat-sub">students</div>
+    </a>
+    {% endfor %}
+    {% endif %}
+</div>
+
+<div class="section two-col">
+<div>
+        <div class="section-num">01</div>
+        <div class="section-title">By gender</div>
+        <div class="section-sub">Student headcount by gender, for the current filter.</div>
+        {% if demographic_breakdown %}
+        <div style="position:relative; height:220px;">
+            <canvas id="adminGenderChart" data-counts="{{ [demographic_breakdown.female_count, demographic_breakdown.male_count] | tojson | forceescape }}"></canvas>
+        </div>
+        {% else %}
+        <p style="font-size:13px; color:var(--ink-muted);">No students to show yet.</p>
+        {% endif %}
+    </div>
+
+    <div>
+        <div class="section-num">02</div>
+        <div class="section-title">By age</div>
+        <div class="section-sub">
+            {% if age_breakdown %}Student count by age &middot; average age {{ age_breakdown.average_age }}{% else %}Student count by age.{% endif %}
+        </div>
+        {% if age_breakdown %}
+        <div style="position:relative; height:220px;">
+            <canvas id="adminAgeChart" data-labels="{{ age_breakdown.labels | tojson | forceescape }}" data-counts="{{ age_breakdown.counts | tojson | forceescape }}"></canvas>
+        </div>
+        {% else %}
+        <p style="font-size:13px; color:var(--ink-muted);">No students to show yet.</p>
+        {% endif %}
+    </div>
+</div>
+
+<script>
+    var adminGenderCtx = document.getElementById('adminGenderChart');
+    if (adminGenderCtx) {
+        var genderCounts = JSON.parse(adminGenderCtx.getAttribute('data-counts'));
+        new Chart(adminGenderCtx, {
+            type: 'pie',
+            data: {
+                labels: ['Female', 'Male'],
+                datasets: [{ data: genderCounts, backgroundColor: ['#2f5aa8', '#c98a1f'] }]
+            },
+            options: {
+                maintainAspectRatio: false,
+                plugins: { legend: { display: true, position: 'bottom' } }
+            }
+        });
+    }
+
+    var adminAgeCtx = document.getElementById('adminAgeChart');
+    if (adminAgeCtx) {
+        new Chart(adminAgeCtx, {
+            type: 'bar',
+            data: {
+                labels: JSON.parse(adminAgeCtx.getAttribute('data-labels')),
+                datasets: [{ data: JSON.parse(adminAgeCtx.getAttribute('data-counts')), backgroundColor: '#2f5aa8' }]
+            },
+            options: {
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: {
+                    x: { title: { display: true, text: 'Age' } },
+                    y: { beginAtZero: true, title: { display: true, text: 'Students' }, ticks: { precision: 0 } }
+                }
+            }
+        });
+    }
+</script>
+
+<div class="section two-col" style="margin-top:40px;">
+    <div>
+        <div class="section-num">03</div>
+        <div class="section-title">By address</div>
+        <div class="section-sub">Student headcount by address, for the current filter.</div>
+        {% if address_breakdown %}
+        <div class="admin-gender-row">
+            <div class="admin-gender-row-head">
+                <span class="admin-gender-row-name">Urban</span>
+                <span class="admin-gender-row-pct" style="color:var(--blue);">{{ address_breakdown.urban_pct }}%</span>
+            </div>
+            <div class="admin-gender-track"><div class="admin-gender-fill" style="width:{{ address_breakdown.urban_pct }}%; background:var(--blue);"></div></div>
+            <div class="admin-gender-row-count">{{ address_breakdown.urban_count }} students</div>
+        </div>
+        <div class="admin-gender-row">
+            <div class="admin-gender-row-head">
+                <span class="admin-gender-row-name">Rural</span>
+                <span class="admin-gender-row-pct" style="color:var(--amber);">{{ address_breakdown.rural_pct }}%</span>
+            </div>
+            <div class="admin-gender-track"><div class="admin-gender-fill" style="width:{{ address_breakdown.rural_pct }}%; background:var(--amber);"></div></div>
+            <div class="admin-gender-row-count">{{ address_breakdown.rural_count }} students</div>
+        </div>
+        {% else %}
+        <p style="font-size:13px; color:var(--ink-muted);">No students to show yet.</p>
+        {% endif %}
+    </div>
+
+    <div>
+        <div class="section-num">04</div>
+        <div class="section-title">Class size</div>
+        <div class="section-sub">Registered students per class.</div>
+        {% if class_size_comparison %}
+        <div style="position:relative; height:220px;">
+            <canvas id="adminClassSizeChart" data-labels="{{ class_size_comparison | map(attribute='class_name') | list | tojson | forceescape }}" data-counts="{{ class_size_comparison | map(attribute='count') | list | tojson | forceescape }}"></canvas>
+        </div>
+        {% else %}
+        <p style="font-size:13px; color:var(--ink-muted);">Viewing one class &mdash; switch to Overall to compare class sizes.</p>
+        {% endif %}
+    </div>
+</div>
+
+<script>
+    var adminClassSizeCtx = document.getElementById('adminClassSizeChart');
+    if (adminClassSizeCtx) {
+        new Chart(adminClassSizeCtx, {
+            type: 'bar',
+            data: {
+                labels: JSON.parse(adminClassSizeCtx.getAttribute('data-labels')),
+                datasets: [{ data: JSON.parse(adminClassSizeCtx.getAttribute('data-counts')), backgroundColor: '#c98a1f' }]
+            },
+            options: {
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: {
+                    y: { beginAtZero: true, title: { display: true, text: 'Students' }, ticks: { precision: 0 } }
+                }
+            }
+        });
+    }
+</script>
+
+{% else %}
 <div class="filter-row">
 
     <a href="#" onclick="navigateKeepingSubject('overall'); return false;" class="filter-pill {{ 'filter-pill-active' if selected_class == 'overall' }}">Overall</a>
@@ -114,7 +349,7 @@
     <select onchange="navigateKeepingSubject(this.value)" class="filter-pill">
         <option value="">Semester</option>
         {% for sem in all_semesters %}
-        <option value="semester:{{ sem }}" {% if context_full_semester == sem %}selected{% endif %}>{{ sem.rsplit(' ', 1)[0] }}</option>
+        <option value="semester:{{ sem }}" {% if context_full_semester == sem %}selected{% endif %}>{{ sem }}</option>
         {% endfor %}
     </select>
 
@@ -146,68 +381,100 @@
 {% set d_combined_pct = ((d_combined / total_students * 100) | round(1)) if total_students else 0 %}
 {% set d_high_pct = ((high_count / total_students * 100) | round(1)) if total_students else 0 %}
 <div class="dash-stat-strip">
-    <a href="/students" class="dash-stat-block dash-stat-clickable">
+    <a href="{{ '/students?class=' + (selected_class | urlencode) if current_class_id else '/students' }}" class="dash-stat-block dash-stat-clickable">
         <div class="dash-stat-label">Total students</div>
         <div class="dash-stat-num">{{ total_students }}</div>
         <div class="dash-stat-sub">Across {{ unique_class_names|length }} class{{ 'es' if unique_class_names|length != 1 else '' }}</div>
     </a>
-    <a href="/students?tier=medium-high" class="dash-stat-block dash-stat-clickable">
+    <a href="/students?tier=medium-high{{ '&class=' + (selected_class | urlencode) if current_class_id else '' }}" class="dash-stat-block dash-stat-clickable">
         <div class="dash-stat-label">Medium or High risk</div>
         <div class="dash-stat-num">{{ d_combined }}</div>
         <div class="dash-stat-sub">{{ d_combined_pct }}% of students</div>
     </a>
-    <a href="/students?tier=High" class="dash-stat-block dash-stat-clickable" style="background:var(--red-tint);">
+    <a href="/students?tier=High{{ '&class=' + (selected_class | urlencode) if current_class_id else '' }}" class="dash-stat-block dash-stat-clickable" style="background:var(--red-tint);">
         <div class="dash-stat-label" style="color:var(--red);">High risk only</div>
         <div class="dash-stat-num" style="color:var(--red);">{{ high_count }}</div>
         <div class="dash-stat-sub" style="color:var(--red);">{{ d_high_pct }}% of students need the closest attention</div>
     </a>
 </div>
 
+{% set io_shown = current_class_id and intervention_outcomes %}
+
 {% if current_class_id %}
+    {% if io_shown %}
+    <div class="section" style="margin-top:0;">
+        <div class="section-num">01</div>
+        <div class="section-title">Intervention Outcomes</div>
+    <div class="section-sub">How the class's at-risk students are trending, based on Test 2 results so far.</div>
+    <details style="font-size:12px; color:var(--ink-muted); margin-top:8px;">
+        <summary style="cursor:pointer; font-weight:600;">What do these labels mean?</summary>
+        <p style="margin:8px 0 0; line-height:1.6;"><strong>Improved</strong>/<strong>Worsened</strong> compare each student's risk before and after Test 2 — a meaningful drop or rise in their predicted risk, not just whether Test 2 itself passed a cutoff. <strong>Stayed At Risk</strong> means still High risk with no meaningful change either way. <strong>Awaiting Test 2</strong> means they were flagged High risk but haven't submitted Test 2 yet.</p>
+    </details>
+        <div class="dash-stat-strip" style="margin-top:16px; margin-bottom:0;">
+            <div class="dash-stat-block">
+                <div class="dash-stat-label">Notified</div>
+                <div class="dash-stat-num">{{ intervention_outcomes.notified }}</div>
+                <div class="dash-stat-sub">Ever sent an advisor alert or reminder</div>
+            </div>
+            <a href="/students?class={{ selected_class | urlencode }}&status=Improved" class="dash-stat-block dash-stat-clickable" style="background:var(--green-tint);">
+                <div class="dash-stat-label" style="color:var(--green);">Improved</div>
+                <div class="dash-stat-num" style="color:var(--green);">{{ intervention_outcomes.improved }}</div>
+                <div class="dash-stat-sub" style="color:var(--green);">Predicted High risk, Test 2 shows not at risk</div>
+            </a>
+            <a href="/students?class={{ selected_class | urlencode }}&status={{ 'Stayed At Risk' | urlencode }}" class="dash-stat-block dash-stat-clickable" style="background:var(--red-tint);">
+                <div class="dash-stat-label" style="color:var(--red);">Stayed At Risk</div>
+                <div class="dash-stat-num" style="color:var(--red);">{{ intervention_outcomes.stayed_at_risk }}</div>
+                <div class="dash-stat-sub" style="color:var(--red);">Predicted High risk, Test 2 confirms still at risk</div>
+            </a>
+            <a href="/students?class={{ selected_class | urlencode }}&status=Worsened" class="dash-stat-block dash-stat-clickable" style="background:var(--amber-tint);">
+                <div class="dash-stat-label" style="color:var(--amber);">Worsened</div>
+                <div class="dash-stat-num" style="color:var(--amber);">{{ intervention_outcomes.worsened }}</div>
+                <div class="dash-stat-sub" style="color:var(--amber);">Not predicted High risk, but Test 2 shows at risk</div>
+            </a>
+            <div class="dash-stat-block">
+                <div class="dash-stat-label">Awaiting Test 2</div>
+                <div class="dash-stat-num">{{ intervention_outcomes.pending }}</div>
+                <div class="dash-stat-sub">Predicted High risk, Test 2 not recorded yet</div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
     {# SPECIFIC CLASS MODE: By gender + Student spread side-by-side #}
     <div class="section {{ 'two-col' if demographic_breakdown }}" style="margin-top:0;">
         {% if demographic_breakdown %}
         <div>
-            <div class="section-num">01</div>
-            <div class="section-title">By gender</div>
-            <div class="section-sub">Share at High risk, for the current filter.</div>
-
-            <style>
-                .gender-row { margin-bottom: 22px; }
-                .gender-row:last-child { margin-bottom: 0; }
-                .gender-row-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
-                .gender-row-name { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--ink); }
-                .gender-row-name img { width: 16px; opacity: 0.6; }
-                .gender-row-pct { font-family: var(--serif); font-size: 20px; font-weight: 600; color: var(--red); }
-                .gender-row-count { font-size: 12px; color: var(--ink-muted); }
-                .gender-track { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
-                .gender-fill { height: 100%; border-radius: 999px; background: var(--red); transition: width 0.8s cubic-bezier(0.22, 1, 0.36, 1); }
-            </style>
-
-            <div class="gender-row">
-                <div class="gender-row-head">
-                    <span class="gender-row-name"><img src="{{ url_for('static', filename='icons/mother-icon.svg') }}" class="theme-icon"> Female <span class="gender-row-count">&middot; {{ demographic_breakdown.female_high_count }} from {{ demographic_breakdown.female_count }} students</span></span>
-                    <span class="gender-row-pct">{{ demographic_breakdown.female_at_risk_pct }}% High risk</span>
+            <div class="section-num">{{ '02' if io_shown else '01' }}</div>
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+                <div>
+                    <div class="section-title">Risk Distribution by Gender</div>
+                    <div class="section-sub">Low / Medium / High breakdown for each gender.</div>
                 </div>
-                <div class="gender-track">
-                    <div class="gender-fill" data-width="{{ demographic_breakdown.female_at_risk_pct }}" style="width:0%;"></div>
-                </div>
+                <select id="genderFilterSelect" class="filter-pill" style="font-size:12px; padding:6px 12px;" onchange="setGenderRiskFilter(this.value)">
+                    <option value="overall">Overall</option>
+                    <option value="female">Female</option>
+                    <option value="male">Male</option>
+                </select>
             </div>
 
-            <div class="gender-row">
-                <div class="gender-row-head">
-                    <span class="gender-row-name"><img src="{{ url_for('static', filename='icons/father-icon.svg') }}" class="theme-icon"> Male <span class="gender-row-count">&middot; {{ demographic_breakdown.male_high_count }} from {{ demographic_breakdown.male_count }} students</span></span>
-                    <span class="gender-row-pct">{{ demographic_breakdown.male_at_risk_pct }}% High risk</span>
+            <div style="display:flex; align-items:center; gap:20px; margin-top:8px;">
+                <div style="display:flex; flex-direction:column; gap:12px; font-size:12px; color:var(--ink-muted); flex-shrink:0;">
+                    <span style="display:flex; align-items:center; gap:6px;"><span style="width:10px; height:10px; border-radius:2px; background:#2f5aa8;"></span>Low</span>
+                    <span style="display:flex; align-items:center; gap:6px;"><span style="width:10px; height:10px; border-radius:2px; background:#c98a1f;"></span>Medium</span>
+                    <span style="display:flex; align-items:center; gap:6px;"><span style="width:10px; height:10px; border-radius:2px; background:#b8402f;"></span>High</span>
                 </div>
-                <div class="gender-track">
-                    <div class="gender-fill" data-width="{{ demographic_breakdown.male_at_risk_pct }}" style="width:0%;"></div>
+                <div style="position:relative; height:220px; flex:1; min-width:0;">
+                    <canvas id="genderRiskChart"
+                        data-overall="{{ [low_count, medium_count, high_count] | tojson | forceescape }}"
+                        data-female="{{ [demographic_breakdown.female_low_count, demographic_breakdown.female_medium_count, demographic_breakdown.female_high_count] | tojson | forceescape }}"
+                        data-male="{{ [demographic_breakdown.male_low_count, demographic_breakdown.male_medium_count, demographic_breakdown.male_high_count] | tojson | forceescape }}"
+                        data-tier-breakdown="{{ gender_tier_breakdown | tojson | forceescape }}"></canvas>
                 </div>
             </div>
         </div>
         {% endif %}
 
         <div>
-            <div class="section-num">{{ '02' if demographic_breakdown else '01' }}</div>
+            <div class="section-num">{{ '03' if (io_shown and demographic_breakdown) else ('02' if (io_shown or demographic_breakdown) else '01') }}</div>
             <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
                 <div>
                     <div class="section-title">Student spread</div>
@@ -217,6 +484,10 @@
                     <option value="absences">Absences</option>
                     <option value="failures">Failures</option>
                     <option value="quiz">Quiz Score</option>
+                    <option value="labtuto">Lab/Tuto Score</option>
+                    <option value="assignment">Assignment Score</option>
+                    <option value="test1">Test 1 Score</option>
+                    <option value="age">Age</option>
                     <option value="health">Health</option>
                 </select>
             </div>
@@ -230,55 +501,36 @@
         </div>
     </div>
 
-    {% if grade_trend %}
-    <div class="section">
-        <div class="section-num">{{ '03' if demographic_breakdown else '02' }}</div>
-        <div class="section-title">Actual grades over time</div>
-        <div class="section-sub">Class average Test 2 score (out of 20), by semester &mdash; what actually happened.</div>
-        <div style="position:relative; height:220px; max-width:500px;">
-            <canvas id="gradeTrendChart" data-labels="{{ grade_trend.labels | tojson | forceescape }}" data-averages="{{ grade_trend.averages | tojson | forceescape }}"></canvas>
-        </div>
-    </div>
-    {% endif %}
-
 {% else %}
     {# OVERALL/YEAR/SEMESTER MODE: By gender + risk comparison side-by-side, grade trend standalone #}
     <div class="section {{ 'two-col' if demographic_breakdown }}" style="margin-top:0;">
         {% if demographic_breakdown %}
         <div>
             <div class="section-num">01</div>
-            <div class="section-title">By gender</div>
-            <div class="section-sub">Share at High risk, for the current filter.</div>
-
-            <style>
-                .gender-row { margin-bottom: 22px; }
-                .gender-row:last-child { margin-bottom: 0; }
-                .gender-row-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
-                .gender-row-name { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--ink); }
-                .gender-row-name img { width: 16px; opacity: 0.6; }
-                .gender-row-pct { font-family: var(--serif); font-size: 20px; font-weight: 600; color: var(--red); }
-                .gender-row-count { font-size: 12px; color: var(--ink-muted); }
-                .gender-track { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
-                .gender-fill { height: 100%; border-radius: 999px; background: var(--red); transition: width 0.8s cubic-bezier(0.22, 1, 0.36, 1); }
-            </style>
-
-            <div class="gender-row">
-                <div class="gender-row-head">
-                    <span class="gender-row-name"><img src="{{ url_for('static', filename='icons/mother-icon.svg') }}" class="theme-icon"> Female <span class="gender-row-count">&middot; {{ demographic_breakdown.female_high_count }} from {{ demographic_breakdown.female_count }} students</span></span>
-                    <span class="gender-row-pct">{{ demographic_breakdown.female_at_risk_pct }}% High risk</span>
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+                <div>
+                    <div class="section-title">Risk Distribution by Gender</div>
+                    <div class="section-sub">Low / Medium / High breakdown for each gender.</div>
                 </div>
-                <div class="gender-track">
-                    <div class="gender-fill" data-width="{{ demographic_breakdown.female_at_risk_pct }}" style="width:0%;"></div>
-                </div>
+                <select id="genderFilterSelect" class="filter-pill" style="font-size:12px; padding:6px 12px;" onchange="setGenderRiskFilter(this.value)">
+                    <option value="overall">Overall</option>
+                    <option value="female">Female</option>
+                    <option value="male">Male</option>
+                </select>
             </div>
 
-            <div class="gender-row">
-                <div class="gender-row-head">
-                    <span class="gender-row-name"><img src="{{ url_for('static', filename='icons/father-icon.svg') }}" class="theme-icon"> Male <span class="gender-row-count">&middot; {{ demographic_breakdown.male_high_count }} from {{ demographic_breakdown.male_count }} students</span></span>
-                    <span class="gender-row-pct">{{ demographic_breakdown.male_at_risk_pct }}% High risk</span>
+            <div style="display:flex; align-items:center; gap:20px; margin-top:8px;">
+                <div style="display:flex; flex-direction:column; gap:12px; font-size:12px; color:var(--ink-muted); flex-shrink:0;">
+                    <span style="display:flex; align-items:center; gap:6px;"><span style="width:10px; height:10px; border-radius:2px; background:#2f5aa8;"></span>Low</span>
+                    <span style="display:flex; align-items:center; gap:6px;"><span style="width:10px; height:10px; border-radius:2px; background:#c98a1f;"></span>Medium</span>
+                    <span style="display:flex; align-items:center; gap:6px;"><span style="width:10px; height:10px; border-radius:2px; background:#b8402f;"></span>High</span>
                 </div>
-                <div class="gender-track">
-                    <div class="gender-fill" data-width="{{ demographic_breakdown.male_at_risk_pct }}" style="width:0%;"></div>
+                <div style="position:relative; height:220px; flex:1; min-width:0;">
+                    <canvas id="genderRiskChart"
+                        data-overall="{{ [low_count, medium_count, high_count] | tojson | forceescape }}"
+                        data-female="{{ [demographic_breakdown.female_low_count, demographic_breakdown.female_medium_count, demographic_breakdown.female_high_count] | tojson | forceescape }}"
+                        data-male="{{ [demographic_breakdown.male_low_count, demographic_breakdown.male_medium_count, demographic_breakdown.male_high_count] | tojson | forceescape }}"
+                        data-tier-breakdown="{{ gender_tier_breakdown | tojson | forceescape }}"></canvas>
                 </div>
             </div>
         </div>
@@ -304,88 +556,62 @@
         </div>
     </div>
 
-    {% if grade_trend %}
-    <div class="section">
-        <div class="section-num">{{ '03' if demographic_breakdown else '02' }}</div>
-        <div class="section-title">Actual grades over time</div>
-        <div class="section-sub">Class average Test 2 score (out of 20), by semester &mdash; what actually happened.</div>
-        <div style="position:relative; height:220px; max-width:500px;">
-            <canvas id="gradeTrendChart" data-labels="{{ grade_trend.labels | tojson | forceescape }}" data-averages="{{ grade_trend.averages | tojson | forceescape }}"></canvas>
-        </div>
-    </div>
-    {% endif %}
 {% endif %}
-
-{% set n3 = (4 if demographic_breakdown else 3) if grade_trend else (3 if demographic_breakdown else 2) %}
+{% set n3 = (3 if demographic_breakdown else 2) + (1 if io_shown else 0) %}
 {% set n4 = n3 + 1 %}
 {% set n5 = n4 + 1 %}
+{% if current_class_id %}
+    {% set dist_num = n4 %}
+    {% set drives_num = n5 %}
+{% else %}
+    {% set dist_num = n3 %}
+    {% set drives_num = n3 + 1 %}
+{% endif %}
 
-<div class="section two-col">
+<div class="section {{ 'two-col' if current_class_id else '' }}" style="margin-top:24px;">
+    {% if current_class_id %}
     <div>
         <div class="section-num">{{ "%02d"|format(n3) }}</div>
-        <div class="section-title">Where everyone stands</div>
-        <div class="section-sub">All {{ total_students }} students, by predicted risk tier.</div>
-        <div class="stack-bar">
-            {% if total_students %}
-            <div class="stack-seg low" data-width="{{ (low_count / total_students * 100) | round(2) }}" style="width:0%;"></div>
-            <div class="stack-seg medium" data-width="{{ (medium_count / total_students * 100) | round(2) }}" style="width:0%;"></div>
-            <div class="stack-seg high" data-width="{{ (high_count / total_students * 100) | round(2) }}" style="width:0%;"></div>
-            {% endif %}
+        <div class="section-title">Risk by Absence Range</div>
+        <div class="section-sub">Share of High-risk students across absence ranges.</div>
+        {% if absence_risk_breakdown and absence_risk_breakdown.labels %}
+        <div style="position:relative; height:230px;">
+            <canvas id="absenceRiskChart"
+                data-labels="{{ absence_risk_breakdown.labels | tojson | forceescape }}"
+                data-high-pct="{{ absence_risk_breakdown.high_pct | tojson | forceescape }}"
+                data-counts="{{ absence_risk_breakdown.counts | tojson | forceescape }}"></canvas>
         </div>
-        <div class="legend-row">
-            <div class="legend-hover-item" {% if tier_breakdown %}data-tier="low"{% endif %}>
-                <span class="legend-badge low">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><polyline points="9 12 11 14 15 10"/></svg>
-                    Low risk
-                </span>
-                <span class="legend-pct">{{ ((low_count / total_students * 100) | round(0, 'floor')) if total_students else 0 }}%</span>
-                <div class="legend-count">{{ low_count }} students</div>
-            </div>
-            <div class="legend-hover-item" {% if tier_breakdown %}data-tier="medium"{% endif %}>
-                <span class="legend-badge medium">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                    Medium risk
-                </span>
-                <span class="legend-pct">{{ ((medium_count / total_students * 100) | round(0, 'floor')) if total_students else 0 }}%</span>
-                <div class="legend-count">{{ medium_count }} students</div>
-            </div>
-            <div class="legend-hover-item" {% if tier_breakdown %}data-tier="high"{% endif %}>
-                <span class="legend-badge high">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                    High risk
-                </span>
-                <span class="legend-pct">{{ ((high_count / total_students * 100) | round(0, 'floor')) if total_students else 0 }}%</span>
-                <div class="legend-count">{{ high_count }} students</div>
-            </div>
-        </div>
-
-        {% if tier_breakdown %}
-        <div id="tierTooltip" style="display:none; position:fixed; background:var(--ink); color:var(--card); padding:10px 14px; border-radius:8px; font-size:12px; z-index:100; pointer-events:none; box-shadow:0 4px 12px rgba(0,0,0,0.2);"></div>
-        <script>
-            var tierData = {{ tier_breakdown | tojson }};
-            var tooltip = document.getElementById("tierTooltip");
-
-            document.querySelectorAll(".legend-hover-item[data-tier]").forEach(function (item) {
-                item.style.cursor = "pointer";
-                item.addEventListener("mousemove", function (e) {
-                    var tier = item.getAttribute("data-tier");
-                    var rows = tierData[tier] || [];
-                    var html = rows.map(function (r) { return r.class_name + ": " + r.count + " students"; }).join("<br>");
-                    tooltip.innerHTML = html || "No data";
-                    tooltip.style.display = "block";
-                    tooltip.style.left = (e.clientX + 14) + "px";
-                    tooltip.style.top = (e.clientY + 14) + "px";
-                });
-                item.addEventListener("mouseleave", function () {
-                    tooltip.style.display = "none";
-                });
-            });
-        </script>
+        <p style="font-size:11px; color:var(--ink-muted); margin-top:8px;">Each bar shows the % of students in that absence range predicted High risk.</p>
+        {% else %}
+        <p style="font-size:13px; color:var(--ink-muted);">No absence data to show yet.</p>
         {% endif %}
     </div>
+    {% endif %}
 
     <div>
-        <div class="section-num">{{ "%02d"|format(n4) }}</div>
+        <div class="section-num">{{ "%02d"|format(dist_num) }}</div>
+        {% if current_class_id %}
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+            <div>
+                <div class="section-title">Grade Distribution</div>
+                <div class="section-sub">Students per score range, by risk tier.</div>
+            </div>
+            <select id="gradeFieldSelect" class="filter-pill" style="font-size:12px; padding:6px 12px;" data-class-key="{{ selected_class }}">
+                <option value="quiz">Quiz</option>
+                <option value="test1">Test 1</option>
+                <option value="assignment">Assignment</option>
+                <option value="labtuto">Lab/Tuto</option>
+                <option value="test2">Test 2</option>
+            </select>
+        </div>
+        {% if grade_distribution %}
+        <div style="position:relative; height:220px; margin-top:10px;">
+            <canvas id="gradeDistributionChart" data-labels="{{ grade_distribution.labels | tojson | forceescape }}" data-low="{{ grade_distribution.low | tojson | forceescape }}" data-medium="{{ grade_distribution.medium | tojson | forceescape }}" data-high="{{ grade_distribution.high | tojson | forceescape }}"></canvas>
+        </div>
+        {% else %}
+        <p id="gradeDistributionEmpty" style="font-size:13px; color:var(--ink-muted);">No grade data to show yet.</p>
+        {% endif %}
+        {% else %}
         <div class="section-title">Distribution</div>
         <div class="section-sub">Students per predicted-risk band (%).</div>
         {% if probability_distribution %}
@@ -398,11 +624,13 @@
             {% if has_active_filter %}No students match the current filter combination. Try adjusting the Subject, Year or Semester filter.{% else %}No students to show yet.{% endif %}
         </p>
         {% endif %}
+        {% endif %}
     </div>
 </div>
 
+{% if not current_class_id %}
 <div class="section">
-    <div class="section-num">{{ "%02d"|format(n5) }}</div>
+    <div class="section-num">{{ "%02d"|format(drives_num) }}</div>
     <div class="section-title">What drives risk</div>
     <div class="section-sub">The factors the model leans on most, in plain terms.</div>
     {% for factor in top_risk_factors %}
@@ -412,6 +640,8 @@
     </div>
     {% endfor %}
 </div>
+{% endif %}
+{% endif %}
 
 <script>
 
@@ -495,6 +725,153 @@ function navigateToClassWithSubject(select) {
                 .then(function (data) {
                     updateStacked(data.labels, data.low, data.medium, data.high);
                 });
+        });
+    }
+
+     var gradeDistCtx = document.getElementById('gradeDistributionChart');
+    var gradeChartInstance = null;
+    if (gradeDistCtx) {
+        var gradeSelect = document.getElementById('gradeFieldSelect');
+        var gradeClassKey = gradeSelect.getAttribute('data-class-key');
+
+        function initGradeChart(labels, low, medium, high) {
+            gradeChartInstance = new Chart(gradeDistCtx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: 'Low', data: low, backgroundColor: '#2f5aa8' },
+                        { label: 'Medium', data: medium, backgroundColor: '#c98a1f' },
+                        { label: 'High', data: high, backgroundColor: '#b8402f' }
+                    ]
+                },
+                options: {
+                    maintainAspectRatio: false,
+                    animation: { duration: 900, easing: 'easeOutQuart' },
+                    plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 14, font: { size: 11 } } } },
+                    scales: {
+                        x: { stacked: true },
+                        y: { stacked: true, beginAtZero: true, title: { display: true, text: 'Students' } }
+                    }
+                }
+            });
+        }
+
+        function updateGradeChart(labels, low, medium, high) {
+            gradeChartInstance.data.labels = labels;
+            gradeChartInstance.data.datasets[0].data = low;
+            gradeChartInstance.data.datasets[1].data = medium;
+            gradeChartInstance.data.datasets[2].data = high;
+            gradeChartInstance.update();
+        }
+
+        initGradeChart(
+            JSON.parse(gradeDistCtx.getAttribute('data-labels')),
+            JSON.parse(gradeDistCtx.getAttribute('data-low')),
+            JSON.parse(gradeDistCtx.getAttribute('data-medium')),
+            JSON.parse(gradeDistCtx.getAttribute('data-high'))
+        );
+
+        gradeSelect.addEventListener('change', function () {
+            fetch('/dashboard/scatter-data?class=' + encodeURIComponent(gradeClassKey) + '&field=' + this.value)
+                .then(function (res) { return res.json(); })
+                .then(function (data) {
+                    var msg = document.getElementById('gradeDistributionEmpty');
+                    if (data.unavailable || !data.labels || !data.labels.length) {
+                        gradeDistCtx.style.display = 'none';
+                        if (!msg) {
+                            msg = document.createElement('p');
+                            msg.id = 'gradeDistributionEmpty';
+                            msg.style.cssText = 'font-size:13px; color:var(--ink-muted);';
+                            gradeDistCtx.parentNode.insertAdjacentElement('afterend', msg);
+                        }
+                        msg.textContent = data.unavailable
+                            ? "Test 2 scores haven't been uploaded for this class yet."
+                            : "No grade data to show yet.";
+                        msg.style.display = 'block';
+                    } else {
+                        gradeDistCtx.style.display = 'block';
+                        if (msg) msg.style.display = 'none';
+                        updateGradeChart(data.labels, data.low, data.medium, data.high);
+                    }
+                });
+        });
+    }
+    
+    var genderRiskCtx = document.getElementById('genderRiskChart');
+    var genderRiskChartInstance = null;
+    var currentGenderFilter = 'overall';
+    if (genderRiskCtx) {
+        var genderRiskData = {
+            overall: JSON.parse(genderRiskCtx.getAttribute('data-overall')),
+            female: JSON.parse(genderRiskCtx.getAttribute('data-female')),
+            male: JSON.parse(genderRiskCtx.getAttribute('data-male'))
+        };
+        var genderTierBreakdown = JSON.parse(genderRiskCtx.getAttribute('data-tier-breakdown'));
+        var tierKeys = ['low', 'medium', 'high'];
+
+        genderRiskChartInstance = new Chart(genderRiskCtx, {
+            type: 'doughnut',
+            data: {
+                labels: ['Low', 'Medium', 'High'],
+                datasets: [{ data: genderRiskData.overall, backgroundColor: ['#2f5aa8', '#c98a1f', '#b8402f'] }]
+            },
+            options: {
+                maintainAspectRatio: false,
+                animation: { duration: 600, easing: 'easeOutQuart' },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: function (ctx) {
+                                return ctx.label + ': ' + ctx.parsed + ' students';
+                            },
+                            afterLabel: function (ctx) {
+                                var tier = tierKeys[ctx.dataIndex];
+                                var rows = (genderTierBreakdown[currentGenderFilter] && genderTierBreakdown[currentGenderFilter][tier]) || [];
+                                if (!rows.length) return '';
+                                return rows.map(function (r) { return r.class_name + ': ' + r.count; });
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        window.setGenderRiskFilter = function (gender) {
+            currentGenderFilter = gender;
+            genderRiskChartInstance.data.datasets[0].data = genderRiskData[gender];
+            genderRiskChartInstance.update();
+        };
+    }
+
+    var absenceRiskCtx = document.getElementById('absenceRiskChart');
+    if (absenceRiskCtx) {
+        var absLabels = JSON.parse(absenceRiskCtx.getAttribute('data-labels'));
+        var absHighPct = JSON.parse(absenceRiskCtx.getAttribute('data-high-pct'));
+        var absCounts = JSON.parse(absenceRiskCtx.getAttribute('data-counts'));
+        new Chart(absenceRiskCtx, {
+            type: 'bar',
+            data: { labels: absLabels, datasets: [{ data: absHighPct, backgroundColor: '#b8402f' }] },
+            options: {
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: function (ctx) { return ctx.parsed.y + '% High risk'; },
+                            afterLabel: function (ctx) {
+                                var c = absCounts[ctx.dataIndex] || {};
+                                return c.high + ' of ' + c.total + ' students';
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: { title: { display: true, text: 'Absences' } },
+                    y: { beginAtZero: true, max: 100, title: { display: true, text: '% High risk' }, ticks: { callback: function (v) { return v + '%'; } } }
+                }
+            }
         });
     }
 
@@ -605,6 +982,18 @@ function navigateToClassWithSubject(select) {
                 <button type="button" onclick="document.getElementById('deleteConfirmModal').style.display='none'" style="background:none; color:var(--ink); border:1px solid var(--line);">Cancel</button>
             </div>
         </form>
+    </div>
+</div>
+
+<div id="exportConfirmModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); align-items:center; justify-content:center; z-index:150;">
+    <div style="background:var(--card); border-radius:14px; padding:28px; max-width:380px; text-align:center;">
+        <h3 style="margin-top:0; font-family:var(--serif);">Export Report</h3>
+        <p style="color:var(--ink-muted); font-size:14px; margin-bottom:22px;">Export the full class, or High risk students only?</p>
+        <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+            <button type="button" onclick="confirmExportChoice('High')" style="background:var(--red); color:var(--card); border:none; padding:10px 16px; border-radius:8px; font-weight:600; cursor:pointer;">High Risk Only</button>
+            <button type="button" onclick="confirmExportChoice('')" style="background:var(--ink); color:var(--card); border:none; padding:10px 16px; border-radius:8px; font-weight:600; cursor:pointer;">Export Overall</button>
+            <button type="button" onclick="document.getElementById('exportConfirmModal').style.display='none'" style="background:none; color:var(--ink); border:1px solid var(--line); padding:10px 16px; border-radius:8px; cursor:pointer;">Cancel</button>
+        </div>
     </div>
 </div>
 

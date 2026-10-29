@@ -32,6 +32,12 @@
     .sortable { cursor: pointer; user-select: none; }
     .sortable:hover { color: var(--blue); }
     .sort-arrow { font-size: 10px; opacity: 0.5; }
+    .status-pill { font-size: 11px; padding: 3px 10px; border-radius: 4px; font-weight: 700; white-space: nowrap; }
+    .status-improved { background: #e5f7ef; color: #1e9e63; }
+    .status-stayed-at-risk { background: #fdeaea; color: #d1453b; }
+    .status-worsened { background: #fef0e0; color: #c98a1f; }
+    .status-awaiting-test-2 { background: #f0f0f0; color: var(--ink-muted); }
+    .status-on-track { background: #eaf1fb; color: #2f5aa8; }
 
     .pagination-row { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; font-size: 13px; color: var(--ink-muted); flex-wrap: wrap; gap: 10px; }
     .page-btn {
@@ -85,7 +91,16 @@
             <option value="High" {% if selected_tier == "High" %}selected{% endif %}>High Risk</option>
         </select>
 
-        {% if selected_class != "all" or selected_year != "all" or selected_semester != "all" or selected_subject != "all" or selected_tier != "" or search_query %}
+        <select name="status" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+            <option value="" {% if selected_status == "" %}selected{% endif %}>All Statuses</option>
+            <option value="Improved" {% if selected_status == "Improved" %}selected{% endif %}>Improved</option>
+            <option value="Stayed At Risk" {% if selected_status == "Stayed At Risk" %}selected{% endif %}>Stayed At Risk</option>
+            <option value="Worsened" {% if selected_status == "Worsened" %}selected{% endif %}>Worsened</option>
+            <option value="Awaiting Test 2" {% if selected_status == "Awaiting Test 2" %}selected{% endif %}>Awaiting Test 2</option>
+            <option value="On Track" {% if selected_status == "On Track" %}selected{% endif %}>On Track</option>
+        </select>
+
+        {% if selected_class != "all" or selected_year != "all" or selected_semester != "all" or selected_subject != "all" or selected_tier != "" or selected_status != "" or search_query %}
         <a href="/students" class="filter-pill" style="color:var(--ink-muted); border-style:dashed; text-decoration:none; display:flex; align-items:center; justify-content:center; white-space:nowrap;">Clear filters ✕</a>
         {% endif %}
     </div>
@@ -99,8 +114,9 @@
 
 <div class="students-stat-strip">
     <div class="students-stat-block">
-        <div class="students-stat-label">Total Students</div>
-        <div class="students-stat-num">{{ unique_student_count }}</div>
+        <div class="students-stat-label">Low Risk (all semesters)</div>
+        <div class="students-stat-num">{{ low_risk_count }}</div>
+        <div class="students-stat-sub">{{ low_risk_percentage }}%</div>
     </div>
     <div class="students-stat-block" style="background:var(--red-tint);">
         <div class="students-stat-label" style="color:var(--red);">High Risk (all semesters)</div>
@@ -110,11 +126,6 @@
     <div class="students-stat-block">
         <div class="students-stat-label">Average Risk Probability</div>
         <div class="students-stat-num">{{ avg_risk_probability }}%</div>
-    </div>
-    <div class="students-stat-block">
-        <div class="students-stat-label">Low Risk (all semesters)</div>
-        <div class="students-stat-num">{{ low_risk_count }}</div>
-        <div class="students-stat-sub">{{ low_risk_percentage }}%</div>
     </div>
 </div>
 
@@ -128,40 +139,36 @@
     </p>
     {% endif %}
     <p style="font-size:13px; color:var(--ink-muted); margin-top:0;">
-        {% if total_count > 0 %}Showing {{ start_idx }}–{{ end_idx }} of {{ total_count }} records{% else %}No students found{% endif %}
+{% if total_count > 0 %}Showing {{ start_idx }}–{{ end_idx }} of {{ total_count }} records{% elif filters_active %}No students match your current filters — try clearing some of them{% else %}No students found{% endif %}
     </p>
 
     <table class="students-table">
         <thead>
-            <tr>
-                <th>Student ID</th>
-                <th>Class</th>
-                <th>Sex</th>
-                <th>Age</th>
-                <th class="sortable" data-sort="activities">Activities <span class="sort-arrow">⇅</span></th>
-                <th class="sortable" data-sort="failures">Failures <span class="sort-arrow">⇅</span></th>
-                <th class="sortable" data-sort="absences">Absences <span class="sort-arrow">⇅</span></th>
-                <th class="sortable" data-sort="risk_probability">Risk <span class="sort-arrow">⇅</span></th>
-            </tr>
+<tr>
+    <th>Student ID</th>
+    <th>Class</th>
+    <th class="sortable" data-sort="absences">Absences <span class="sort-arrow">⇅</span></th>
+    <th class="sortable" data-sort="risk_probability">Risk <span class="sort-arrow">⇅</span></th>
+    <th>Notified</th>
+    <th>Status</th>
+</tr>
         </thead>
         <tbody>
             {% for student in students %}
-            <tr>
-                <td><a href="/student/{{ student.class_key }}/{{ student.student_id }}" class="student-id-link" style="color:var(--blue); font-weight:600;">{{ student.student_id }}</a></td>
-                <td>{{ student.class_name }}</td>
-                <td>{{ student.sex }}</td>
-                <td>{{ student.age }}</td>
-                <td data-value="{{ student.activities }}">{{ "Yes" if student.activities == 1 else "No" }}</td>
-                <td data-value="{{ student.failures }}">{{ student.failures }}</td>
-                <td data-value="{{ student.absences }}">{{ student.absences }}</td>
-                <td data-value="{{ student.risk_probability }}">
-                    <div style="display:flex; align-items:center; gap:10px;">
-                        <span class="prob-bar-track"><span class="prob-bar-fill" data-pct="{{ (student.risk_probability * 100) | round | int }}" data-color="{% if student.risk_tier == 'Low' %}#1e9e63{% elif student.risk_tier == 'Medium' %}#d4a017{% else %}#d1453b{% endif %}"></span></span>
-                        <span>{{ "%.0f"|format(student.risk_probability * 100) }}%</span>
-                        <span class="tier-pill {% if student.risk_tier == 'Low' %}tier-low{% elif student.risk_tier == 'Medium' %}tier-avg{% else %}tier-high{% endif %}">{{ student.risk_tier }}</span>
-                    </div>
-                </td>
-            </tr>
+<tr>
+    <td><a href="/student/{{ student.class_key }}/{{ student.student_id }}" class="student-id-link" style="color:var(--blue); font-weight:600;">{{ student.student_id }}</a></td>
+    <td>{{ student.class_name }}</td>
+    <td data-value="{{ student.absences }}">{{ student.absences }}</td>
+    <td data-value="{{ student.risk_probability }}">
+        <div style="display:flex; align-items:center; gap:10px;">
+            <span class="prob-bar-track"><span class="prob-bar-fill" data-pct="{{ (student.risk_probability * 100) | round | int }}" data-color="{% if student.risk_tier == 'Low' %}#1e9e63{% elif student.risk_tier == 'Medium' %}#d4a017{% else %}#d1453b{% endif %}"></span></span>
+            <span>{{ "%.0f"|format(student.risk_probability * 100) }}%</span>
+            <span class="tier-pill {% if student.risk_tier == 'Low' %}tier-low{% elif student.risk_tier == 'Medium' %}tier-avg{% else %}tier-high{% endif %}">{{ student.risk_tier }}</span>
+        </div>
+    </td>
+    <td>{{ "Yes" if student.notified else "No" }}</td>
+    <td><span class="status-pill status-{{ student.status | lower | replace(' ', '-') }}">{{ student.status }}</span></td>
+</tr>
             {% endfor %}
         </tbody>
     </table>
@@ -171,7 +178,7 @@
             Showing {{ start_idx }}–{{ end_idx }} of {{ total_count }} students
         </div>
         <div>
-    {% set qs = "&class=" + selected_class + "&year=" + selected_year + "&subject=" + selected_subject + "&tier=" + selected_tier + "&search=" + search_query + "&per_page=" + per_page|string %}
+    {% set qs = "&class=" + selected_class + "&year=" + selected_year + "&subject=" + selected_subject + "&tier=" + selected_tier + "&status=" + selected_status + "&search=" + search_query + "&per_page=" + per_page|string %}
     {% if absence_min is not none %}{% set qs = qs + "&absence_min=" + absence_min|string %}{% endif %}
     {% if absence_max is not none %}{% set qs = qs + "&absence_max=" + absence_max|string %}{% endif %}
             {% if page > 1 %}<a href="/students?page={{ page - 1 }}{{ qs }}" class="page-btn">‹</a>{% endif %}

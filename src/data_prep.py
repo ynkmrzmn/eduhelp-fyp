@@ -1,7 +1,7 @@
 #loading the data
 import pandas as pd
 
-df = pd.read_excel("data/student-por-train.xlsx", engine="openpyxl")
+df = pd.read_excel("data/train/student-por-train.xlsx", engine="openpyxl")
 print(df.shape)
 print(df.head())
 
@@ -68,9 +68,10 @@ corr = numeric_df.corr()["at_risk"].sort_values(key=abs, ascending=False)
 print(corr.head(15))
 
 #keep only at_risk as target
-#test1 and test2 are OUTCOMES (near-final assessments), so they are excluded as features
-#quiz is an EARLY assessment, so it stays as a feature — enables prediction before test1/test2 exist
-feature_cols = [c for c in df.columns if c not in ["test1", "test2", "at_risk"]]
+#test2 is the OUTCOME (near-final assessment used to define risk), so it is excluded as a feature
+#quiz, assignment, labtuto and test1 are all collected by the lecturer BEFORE test2,
+#so they stay as features — this enables prediction before test2/final exam exists
+feature_cols = [c for c in df.columns if c not in ["test2", "at_risk"]]
 print("Number of features:", len(feature_cols))
 
 #train_test_split (split BEFORE scaling to avoid data leakage)

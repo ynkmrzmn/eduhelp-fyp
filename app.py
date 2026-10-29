@@ -66,6 +66,7 @@ def add_security_headers(response):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
         "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
@@ -74,6 +75,8 @@ def add_security_headers(response):
         "img-src 'self' data:; connect-src 'self'; "
         "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
     )
+    if os.getenv("HTTPS_ENABLED") == "1":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     if request.endpoint != "static":
         response.headers["Cache-Control"] = "no-store"   # back button won't show pages after logout
     return response
@@ -160,17 +163,23 @@ def get_class_students_summary(class_id):
     cursor = conn.cursor(dictionary=True)
     cursor.execute(
         """SELECT
-             student_number AS student_id,
-             risk_probability,
-             risk_tier,
-             JSON_UNQUOTE(JSON_EXTRACT(full_data, '$.sex')) AS sex,
-             JSON_UNQUOTE(JSON_EXTRACT(full_data, '$.age')) AS age,
-             JSON_UNQUOTE(JSON_EXTRACT(full_data, '$.failures')) AS failures,
-             JSON_UNQUOTE(JSON_EXTRACT(full_data, '$.absences')) AS absences,
-             JSON_UNQUOTE(JSON_EXTRACT(full_data, '$.activities')) AS activities,
-             JSON_UNQUOTE(JSON_EXTRACT(full_data, '$.health')) AS health
-           FROM students
-           WHERE class_id = %s""",
+             s.student_number AS student_id,
+             s.risk_probability,
+             s.risk_tier,
+             JSON_UNQUOTE(JSON_EXTRACT(s.full_data, '$.sex')) AS sex,
+             JSON_UNQUOTE(JSON_EXTRACT(s.full_data, '$.age')) AS age,
+             JSON_UNQUOTE(JSON_EXTRACT(s.full_data, '$.failures')) AS failures,
+             JSON_UNQUOTE(JSON_EXTRACT(s.full_data, '$.absences')) AS absences,
+             JSON_UNQUOTE(JSON_EXTRACT(s.full_data, '$.activities')) AS activities,
+             JSON_UNQUOTE(JSON_EXTRACT(s.full_data, '$.health')) AS health,
+             JSON_UNQUOTE(JSON_EXTRACT(s.full_data, '$.actual_at_risk')) AS actual_at_risk,
+             JSON_UNQUOTE(JSON_EXTRACT(s.full_data, '$.final_risk_probability')) AS final_risk_probability,
+             EXISTS (
+                 SELECT 1 FROM interventions iv
+                 WHERE iv.class_id = s.class_id AND iv.student_id = s.student_number
+             ) AS notified
+           FROM students s
+           WHERE s.class_id = %s""",
         (class_id,)
     )
     rows = cursor.fetchall()
@@ -221,7 +230,14 @@ def validate_password_strength(password, name="", email=""):
         errors.append("This password is too common. Please choose a stronger one.")
 
     return errors
-  
+
+def excel_safe(value):
+    """Defense-in-depth against CSV/Excel formula injection (CWE-1236):
+    neutralize values that would be interpreted as a formula if opened in Excel."""
+    if isinstance(value, str) and value and value[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
 def send_email_raw(to_address, subject, html_body):
     """Actually sends an email — always fires, regardless of any setting.
     Used for critical auth emails (login codes, verification, password reset)."""
@@ -242,10 +258,7 @@ def send_email_raw(to_address, subject, html_body):
 
 
 def send_email(to_address, subject, html_body):
-    """Sends a STUDENT REMINDER email — respects the logged-in teacher's setting."""
-    if not get_settings(session["user_id"])["email_reminders_enabled"]:
-        print(f"[EMAILS DISABLED] Would have sent to {to_address}: {subject}")
-        return True
+    """Sends a STUDENT REMINDER email."""
     return send_email_raw(to_address, subject, html_body)
 
 def verify_file_hash(path, env_name):
@@ -268,16 +281,16 @@ feature_cols = joblib.load("models/feature_cols.joblib")
 # and don't change per class upload — they describe the model itself.
 MODEL_METRICS = {
     "model_name": "Random Forest",
-    "accuracy": 83.08,
-    "precision": 46.15,
-    "recall": 60.0,
-    "f1_score": 52.17,
-    "roc_auc": 81.1,
+    "accuracy": 88.46,
+    "precision": 58.06,
+    "recall": 90.0,
+    "f1_score": 70.59,
+    "roc_auc": 93.5,
     "confusion_matrix": {
-        "true_negative": 96,   # Correctly predicted Not At-Risk
-        "false_positive": 14,  # Incorrectly flagged as At-Risk
-        "false_negative": 8,   # Missed genuinely At-Risk students
-        "true_positive": 12,   # Correctly predicted At-Risk
+        "true_negative": 97,   # Correctly predicted Not At-Risk
+        "false_positive": 13,  # Incorrectly flagged as At-Risk
+        "false_negative": 2,   # Missed genuinely At-Risk students
+        "true_positive": 18,   # Correctly predicted At-Risk
     },
     "test_set_size": 130,
 }
@@ -311,6 +324,41 @@ except FileNotFoundError:
 
 LOW_CUTOFF = RISK_THRESHOLD / 2
 
+# Stage 2 model: predicts risk of the FINAL EXAM, once Test 2 is available.
+# Includes test2 as a feature (safe here — the target it was trained on is the
+# final exam outcome, not test2 itself, so this isn't the same leakage problem
+# as the original model). Optional: the app runs fine without it until you
+# train and drop these files in.
+FINAL_MODEL_PATH = "models/final_risk_model.joblib"
+FINAL_FEATURES_PATH = "models/final_feature_cols.joblib"
+FINAL_THRESHOLD_PATH = "models/final_threshold.json"
+
+final_model = None
+final_feature_cols = None
+FINAL_RISK_THRESHOLD = 0.5
+FINAL_LOW_CUTOFF = 0.25
+
+if os.path.exists(FINAL_MODEL_PATH) and os.path.exists(FINAL_FEATURES_PATH):
+    verify_file_hash(FINAL_MODEL_PATH, "FINAL_MODEL_SHA256")
+    verify_file_hash(FINAL_FEATURES_PATH, "FINAL_FEATURES_SHA256")
+    final_model = joblib.load(FINAL_MODEL_PATH)
+    final_feature_cols = joblib.load(FINAL_FEATURES_PATH)
+    if os.path.exists(FINAL_THRESHOLD_PATH):
+        with open(FINAL_THRESHOLD_PATH) as f:
+            _final_saved = std_json.load(f)
+        FINAL_RISK_THRESHOLD = float(_final_saved["threshold"])
+        FINAL_LOW_CUTOFF = FINAL_RISK_THRESHOLD / 2
+    print(f"Final-exam risk model loaded. Threshold: {FINAL_RISK_THRESHOLD:.3f}")
+else:
+    print("Final-exam risk model not found yet — final risk predictions disabled until trained.")
+
+def tier_from_probability_final(p):
+    if p >= FINAL_RISK_THRESHOLD:
+        return "High"
+    if p >= FINAL_LOW_CUTOFF:
+        return "Medium"
+    return "Low"
+
 def tier_from_probability(p):
     if p >= RISK_THRESHOLD:
         return "High"
@@ -333,6 +381,10 @@ FEATURE_DISPLAY_NAMES = {
     "guardian": "Guardian",
     "Mjob": "Mother's Job",
     "Fjob": "Father's Job",
+    "test1": "Test 1 Score",
+    "test2": "Test 2 Score",
+    "labtuto": "Lab/Tuto Score",
+    "assignment": "Assignment Score",
 }
 
 def get_friendly_name(feature):
@@ -358,11 +410,29 @@ if hasattr(model, "feature_importances_"):
 else:
     TOP_RISK_FACTORS = []
 
+if final_model is not None and hasattr(final_model, "feature_importances_"):
+    final_importances = list(zip(final_feature_cols, final_model.feature_importances_))
+    final_importances.sort(key=lambda x: x[1], reverse=True)
+    final_top_5 = final_importances[:5]
+    final_max_importance = final_top_5[0][1] if final_top_5 else 1
+
+    FINAL_TOP_RISK_FACTORS = [
+        {
+            "feature": feat,
+            "name": get_friendly_name(feat),
+            "importance": round(score * 100, 1),
+            "bar_width": round((score / final_max_importance) * 100),
+        }
+        for feat, score in final_top_5
+    ]
+else:
+    FINAL_TOP_RISK_FACTORS = []
+
 BASE_URL = (os.getenv("BASE_URL") or "http://127.0.0.1:5000").rstrip("/")
 DUMMY_HASH = generate_password_hash("eduhelp-dummy-password")
 DEFAULT_SETTINGS = {
     "notify_at_risk": True, "notify_warnings": False, "notify_performance": False,
-    "email_reminders_enabled": False, "default_view": "overall",
+    "default_view": "overall",
 }
 
 
@@ -403,13 +473,47 @@ def log_event(event, success=True, user_id=None, email=None, detail=None):
     except Exception as e:
         print(f"Audit log error: {e}")
 
+def get_recent_admin_activity(limit=8):
+    """Most recent system activity, for the admin homepage feed."""
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        """SELECT event, detail, created_at
+           FROM security_events
+           WHERE success = 1 AND event IN (
+               'class_uploaded', 'class_replaced', 'class_deleted',
+               'master_data_uploaded', 'high_risk_students_notified',
+               'advisors_notified', 'students_notified', 'subject_added'
+           )
+           ORDER BY created_at DESC
+           LIMIT %s""",
+        (limit,),
+    )
+    rows = cursor.fetchall()
+    cursor.close()
+    conn.close()
+
+    event_labels = {
+        "class_uploaded": "Class uploaded",
+        "class_replaced": "Class re-uploaded",
+        "class_deleted": "Class deleted",
+        "master_data_uploaded": "Master data updated",
+        "high_risk_students_notified": "High-risk check-ins sent",
+        "advisors_notified": "Advisors notified",
+        "students_notified": "Students notified",
+        "subject_added": "Subject added",
+    }
+    for row in rows:
+        row["label"] = event_labels.get(row["event"], row["event"].replace("_", " ").title())
+
+    return rows
 
 def get_settings(user_id):
     try:
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
-            "SELECT notify_at_risk, notify_warnings, notify_performance, email_reminders_enabled, default_view FROM users WHERE id = %s",
+            "SELECT notify_at_risk, notify_warnings, notify_performance, default_view FROM users WHERE id = %s",
             (user_id,),
         )
         row = cursor.fetchone()
@@ -424,7 +528,6 @@ def get_settings(user_id):
         "notify_at_risk": bool(row["notify_at_risk"]),
         "notify_warnings": bool(row["notify_warnings"]),
         "notify_performance": bool(row["notify_performance"]),
-        "email_reminders_enabled": bool(row["email_reminders_enabled"]),
         "default_view": row["default_view"],
     }
 
@@ -703,11 +806,26 @@ def _build_aggregate_dashboard_data(source, classes_store, selected_class):
             all_classes_latest.append({"class_name": info["class_name"], "class_key": key, "subject": info.get("subject")})
     all_classes_latest.sort(key=lambda c: c["class_name"])
 
+    if is_admin():
+        master_total, master_class_count = get_master_total_and_classes()
+        demographic_breakdown = get_master_demographics()
+        gender_tier_breakdown = None
+        age_breakdown = get_master_age_breakdown()
+        address_breakdown = get_master_address_breakdown()
+        class_size_comparison = get_master_class_size_comparison()
+    else:
+        master_total, master_class_count = None, None
+        demographic_breakdown = get_aggregate_demographics(source)
+        gender_tier_breakdown = get_gender_tier_breakdown_per_class(source)
+        age_breakdown = None
+        address_breakdown = None
+        class_size_comparison = None
+
     return {
         "stacked_distribution": None,
         "tier_breakdown": get_tier_breakdown_per_class(source),
         "selected_class": selected_class,
-        "total_students": total_students,
+        "total_students": master_total if is_admin() else total_students,
         "at_risk_count": at_risk_count,
         "not_at_risk_count": not_at_risk_count,
         "at_risk_percentage": at_risk_percentage,
@@ -720,14 +838,19 @@ def _build_aggregate_dashboard_data(source, classes_store, selected_class):
         "student_scatter_data": [],
         "classes_by_semester": classes_by_semester,
         "alerts": generate_rich_alerts(source, classes_store),
-        "demographic_breakdown": get_aggregate_demographics(source),
+        "demographic_breakdown": demographic_breakdown,
+        "gender_tier_breakdown": gender_tier_breakdown if not is_admin() else None,
         "risk_trend": get_risk_trend(selected_class, source, classes_store),
         "risk_comparison": get_risk_comparison_per_class(source),
-        "grade_trend": get_grade_trend(selected_class, source, classes_store),
+        "grade_trend": None,
         "current_class_name": None,
         "current_class_id": None,
         "probability_distribution": probability_distribution,
         "semester_tabs": [],
+        "age_breakdown": age_breakdown,
+        "address_breakdown": address_breakdown,
+        "class_size_comparison": class_size_comparison,
+        **({"unique_class_names": master_class_count} if is_admin() else {}),
     }
 
 ADMIN_EDITABLE_FIELDS = {
@@ -743,6 +866,30 @@ ADMIN_EDITABLE_FIELDS = {
     "health": {"type": "int", "min": 1, "max": 5},
 }
 
+def get_absence_risk_breakdown(source):
+    """High-risk percentage by absence range, using each physical student's
+    most recent semester. Used for the 'Risk by Absence Range' chart."""
+    latest = {}
+    for info in sorted(source.values(), key=lambda i: semester_sort_key(i["semester"])):
+        for row in get_class_students_summary(info["id"]):
+            latest[row["student_id"]] = row
+
+    buckets = [("0-5", 0, 5), ("6-10", 6, 10), ("11-15", 11, 15), ("16+", 16, None)]
+
+    labels, high_pct, counts = [], [], []
+    for label, lo, hi in buckets:
+        rows = [
+            r for r in latest.values()
+            if r.get("absences") is not None and r["absences"] >= lo
+            and (hi is None or r["absences"] <= hi)
+        ]
+        total = len(rows)
+        high = sum(1 for r in rows if r["risk_tier"] == "High")
+        labels.append(label)
+        high_pct.append(round((high / total * 100), 1) if total else 0)
+        counts.append({"total": total, "high": high})
+
+    return {"labels": labels, "high_pct": high_pct, "counts": counts}
 
 @app.route("/admin/student/<class_name>/<int:student_id>/edit", methods=["POST"])
 def admin_edit_student(class_name, student_id):
@@ -843,11 +990,24 @@ def _build_single_class_dashboard_data(class_info, classes_store, selected_class
     class_info["data"] = get_class_dataframe(class_info["id"])
     has_data = len(class_info["data"]) > 0
 
-    demographic_breakdown = get_demographic_breakdown(class_info["data"]) if has_data else None
+    if is_admin():
+        demographic_breakdown = get_master_demographics(class_info["class_name"])
+        master_total_students, _ = get_master_total_and_classes(class_info["class_name"])
+        address_breakdown = get_master_address_breakdown(class_info["class_name"])
+        gender_tier_breakdown = None
+        absence_risk_breakdown = None
+    else:
+        demographic_breakdown = get_demographic_breakdown(class_info["data"]) if has_data else None
+        master_total_students = None
+        address_breakdown = None
+        gender_tier_breakdown = get_gender_tier_breakdown_single(class_info["data"], class_info["class_name"]) if has_data else None
+        absence_risk_breakdown = get_absence_risk_breakdown(class_info["data"]) if has_data else None
+        
     probability_distribution = get_probability_distribution(
         [(class_info["class_name"], class_info["data"])]
     ) if has_data else None
     stacked_distribution = get_stacked_distribution(class_info["data"], "absences") if has_data else None
+    grade_distribution = get_stacked_distribution(class_info["data"], "quiz") if has_data else None
 
     student_scatter_data = []
     if has_data:
@@ -887,15 +1047,24 @@ def _build_single_class_dashboard_data(class_info, classes_store, selected_class
         "classes_by_semester": None,
         "alerts": generate_rich_alerts({selected_class: class_info}, classes_store),
         "demographic_breakdown": demographic_breakdown,
+        "gender_tier_breakdown": gender_tier_breakdown,
+        "absence_risk_breakdown": absence_risk_breakdown,
+        "grade_distribution": get_stacked_distribution(class_info["data"], "quiz") if has_data else None,
         "risk_trend": get_risk_trend(selected_class, None, classes_store),
         "risk_comparison": None,
         "grade_trend": None,
         "current_class_name": class_info["class_name"],
         "current_class_id": class_info["id"],
+        "current_class_semester": class_info["semester"],
+        "current_class_subject": class_info.get("subject"),
         "probability_distribution": probability_distribution,
         "semester_tabs": semester_tabs,
+        "intervention_outcomes": get_intervention_outcomes(class_info["id"]),
+        "age_breakdown": get_master_age_breakdown(class_info["class_name"]) if is_admin() else None,
+        "address_breakdown": address_breakdown,
+        "class_size_comparison": None,
+        **({"total_students": master_total_students} if is_admin() else {}),
     }
-
 
 def build_dashboard_context():
     """Assembles every value the Dashboard/Overview templates need, for whichever
@@ -919,9 +1088,20 @@ def build_dashboard_context():
     selected_class = request.args.get("class", "overall")
     selected_subject = request.args.get("subject", "")
 
-    # available_subjects always reflects ALL classes, so the Subject dropdown itself
-    # never shrinks — but once a subject is picked, Year/Semester/Class narrow to match
-    available_subjects = get_available_subjects(classes_store)
+    # The Subject dropdown narrows to match whichever Year/Semester is currently
+    # selected — but NOT by subject itself, so picking a subject never hides it.
+    if selected_class.startswith("year:"):
+        _year_val = selected_class.split(":", 1)[1]
+        _year_semester_scope = {k: v for k, v in classes_store.items() if v["semester"].split()[-1] == _year_val}
+    elif selected_class.startswith("semester:"):
+        _sem_val = selected_class.split(":", 1)[1]
+        _year_semester_scope = {k: v for k, v in classes_store.items() if v["semester"] == _sem_val}
+    elif selected_class in classes_store:
+        _year_semester_scope = {selected_class: classes_store[selected_class]}
+    else:
+        _year_semester_scope = classes_store
+
+    available_subjects = get_available_subjects(_year_semester_scope)
 
     subject_filtered_classes = (
         {k: v for k, v in classes_store.items() if v.get("subject") == selected_subject}
@@ -934,33 +1114,82 @@ def build_dashboard_context():
         info["semester"].split()[-1] for info in subject_filtered_classes.values()
     ), reverse=True)
 
+    # Once a Year is picked, the Semester dropdown should only offer semesters
+    # within that year — otherwise another year's semester leaks into the list
+    # even though the underlying data is already correctly filtered.
+    selected_year_filter = selected_class.split(":", 1)[1] if selected_class.startswith("year:") else None
+    semester_source_classes = (
+        {k: v for k, v in subject_filtered_classes.items() if v["semester"].split()[-1] == selected_year_filter}
+        if selected_year_filter else subject_filtered_classes
+    )
+
     unique_class_names = get_unique_class_names(subject_filtered_classes)
 
-    source = _resolve_filter_source(classes_store, selected_class, selected_subject, class_names)
+    master_class_names = get_master_class_names() if is_admin() else []
 
-    if source is not None:
-        view_data = _build_aggregate_dashboard_data(source, classes_store, selected_class)
+    if is_admin() and selected_class not in ("overall",) and not selected_class.startswith(("year:", "semester:")) and selected_class not in classes_store:
+        # Admin selected a class that's only registered in students_master —
+        # no lecturer has uploaded marks for it yet, so build a lightweight
+        # master-only view instead of going through the classes_store lookup.
+        master_total, _ = get_master_total_and_classes(selected_class)
+        view_data = {
+            "stacked_distribution": None,
+            "tier_breakdown": {},
+            "selected_class": selected_class,
+            "total_students": master_total,
+            "at_risk_count": 0,
+            "not_at_risk_count": 0,
+            "at_risk_percentage": 0,
+            "low_count": 0,
+            "medium_count": 0,
+            "high_count": 0,
+            "class_comparison": [],
+            "sibling_classes": [],
+            "all_classes_latest": [],
+            "student_scatter_data": [],
+            "classes_by_semester": None,
+            "alerts": [],
+            "demographic_breakdown": get_master_demographics(selected_class),
+            "risk_trend": None,
+            "risk_comparison": None,
+            "grade_trend": None,
+            "current_class_name": selected_class,
+            "current_class_id": None,
+            "probability_distribution": None,
+            "semester_tabs": [],
+            "intervention_outcomes": None,
+            "age_breakdown": get_master_age_breakdown(selected_class),
+            "address_breakdown": get_master_address_breakdown(selected_class),
+            "class_size_comparison": None,
+            "unique_class_names": 1,
+        }
     else:
-        if selected_class not in classes_store:
-            return None  # signals caller to redirect
-        class_info = classes_store[selected_class]
-        view_data = _build_single_class_dashboard_data(class_info, classes_store, selected_class)
+        source = _resolve_filter_source(classes_store, selected_class, selected_subject, class_names)
+
+        if source is not None:
+            view_data = _build_aggregate_dashboard_data(source, classes_store, selected_class)
+        else:
+            if selected_class not in classes_store:
+                return None  # signals caller to redirect
+            class_info = classes_store[selected_class]
+            view_data = _build_single_class_dashboard_data(class_info, classes_store, selected_class)
 
     return {
         "current_month_year": datetime.now().strftime("%B %Y"),
         "class_names": class_names,
         "available_years": available_years,
-        "all_semesters": get_all_semesters(subject_filtered_classes),
+        "all_semesters": get_all_semesters(semester_source_classes),
         "unique_class_names": unique_class_names,
         "top_risk_factors": TOP_RISK_FACTORS,
+        "final_top_risk_factors": FINAL_TOP_RISK_FACTORS,
         "low_cutoff_display": round(LOW_CUTOFF * 100),
         "high_cutoff_display": round(RISK_THRESHOLD * 100),
         "available_subjects": available_subjects,
         "has_active_filter": bool(selected_subject) or selected_class not in ("overall",),
         "viewing_teacher_id": teacher_id if is_admin() else None,
+        "master_class_names": master_class_names,
         **view_data,
     }
-
 
 @app.route("/")
 def home():
@@ -975,12 +1204,54 @@ def home():
         master_classes = get_all_master_classes()
         pending_classes = [mc for mc in master_classes if mc["class_name"] not in submitted_class_names]
 
-        return render_template("admin_overview.html", pending_classes=pending_classes, **ctx)
+        recent_activity = get_recent_admin_activity()
+
+        return render_template("admin_overview.html", pending_classes=pending_classes, recent_activity=recent_activity, **ctx)
 
     ctx = build_dashboard_context()
     if ctx is None:
         return redirect(url_for("home"))
     return render_template("index.html", **ctx)
+
+def get_master_address_breakdown(class_name=None):
+    """Urban/Rural breakdown straight from students_master."""
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    if class_name:
+        cursor.execute("SELECT address FROM students_master WHERE class_name = %s", (class_name,))
+    else:
+        cursor.execute("SELECT address FROM students_master")
+    rows = cursor.fetchall()
+    cursor.close()
+    conn.close()
+
+    total = len(rows)
+    if total == 0:
+        return None
+
+    urban_count = sum(1 for r in rows if r["address"] == "U")
+    rural_count = total - urban_count
+
+    return {
+        "urban_count": urban_count,
+        "urban_pct": round(urban_count / total * 100, 1),
+        "rural_count": rural_count,
+        "rural_pct": round(rural_count / total * 100, 1),
+    }
+
+
+def get_master_class_size_comparison():
+    """Registered student count per class, from students_master — for the
+    admin's Overall view only."""
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        "SELECT class_name, COUNT(*) AS count FROM students_master GROUP BY class_name ORDER BY count DESC"
+    )
+    rows = cursor.fetchall()
+    cursor.close()
+    conn.close()
+    return rows
 
 @app.route("/dashboard")
 def dashboard_page():
@@ -1002,7 +1273,32 @@ def delete_master_class():
 
     try:
         conn = get_db_connection()
-        cursor = conn.cursor()
+        cursor = conn.cursor(dictionary=True)
+
+        # Deleting students_master here does NOT touch the students/classes tables —
+        # any already-submitted lecturer marks/predictions for this class_name would
+        # silently keep referencing demographic data that no longer exists. Check for
+        # that BEFORE deleting, and require explicit confirmation if it's non-empty.
+        cursor.execute(
+            """SELECT COUNT(*) AS cnt FROM students s
+               JOIN classes c ON s.class_id = c.id
+               WHERE c.class_name = %s""",
+            (class_name,),
+        )
+        affected_count = cursor.fetchone()["cnt"]
+
+        if affected_count > 0 and request.form.get("confirm") != "1":
+            cursor.close()
+            conn.close()
+            flash(
+                f"'{class_name}' has {affected_count} student record(s) with already-submitted "
+                f"marks and predictions. Deleting the master data will NOT remove those records, "
+                f"but their demographic data will no longer exist for them. Submit again with "
+                f"confirmation to proceed anyway.",
+                "warning",
+            )
+            return redirect(url_for("students_page"))
+
         cursor.execute("DELETE FROM students_master WHERE class_name = %s", (class_name,))
         deleted_count = cursor.rowcount
         conn.commit()
@@ -1013,7 +1309,11 @@ def delete_master_class():
         flash("There was a problem deleting this class data. Please try again.")
         return redirect(url_for("students_page"))
 
-    log_event("master_class_deleted", detail=f"{class_name}: {deleted_count} student(s) removed")
+    log_event(
+        "master_class_deleted",
+        detail=f"{class_name}: {deleted_count} student(s) removed"
+        + (f" ({affected_count} had already-submitted marks, now orphaned)" if affected_count else ""),
+    )
     flash(f"'{class_name}' removed from the master database ({deleted_count} student record(s) deleted).", "success")
     return redirect(url_for("students_page"))
 
@@ -1021,7 +1321,7 @@ def delete_master_class():
 def dashboard_scatter_data():
     class_key = request.args.get("class")
     field = request.args.get("field", "absences")
-    if field not in ("absences", "failures", "quiz", "health"):
+    if field not in ("absences", "failures", "quiz", "health", "age", "labtuto", "assignment", "test1", "test2"):
         field = "absences"
 
     classes_store = get_teacher_classes(session["user_id"])
@@ -1029,6 +1329,10 @@ def dashboard_scatter_data():
         return jsonify({"error": "not found"}), 404
 
     df = get_class_dataframe(classes_store[class_key]["id"])
+
+    if field == "test2" and (df is None or "test2" not in df.columns or df["test2"].dropna().empty):
+        return jsonify({"labels": [], "low": [], "medium": [], "high": [], "unavailable": True})
+
     result = get_stacked_distribution(df, field)
     return jsonify(result or {"labels": [], "low": [], "medium": [], "high": []})
 
@@ -1061,7 +1365,11 @@ REQUIRED_COLUMNS = [
 # assessments they own (absences, quiz, test1, test2). Everything else
 # (sex, age, address, Pstatus, Mjob, Fjob, guardian, failures, activities,
 # health, student_email, advisor_email) comes from students_master, maintained by Admin.
-LECTURER_REQUIRED_COLUMNS = ["student id", "absences", "quiz", "test1", "test2"]
+
+LECTURER_REQUIRED_COLUMNS = ["student id", "absences", "quiz", "assignment", "labtuto", "test1"]
+# test2 is intentionally NOT required here: lecturers upload BEFORE test2 exists, so they
+# can intervene early. If a "test2" column is present in the file, it's used later to
+# compare the model's prediction against the actual outcome (see update-test2 flow).
 
 MASTER_FIELDS = ["sex", "age", "address", "Pstatus", "Mjob", "Fjob", "guardian",
                   "failures", "activities", "health", "student_email", "advisor_email"]
@@ -1098,8 +1406,9 @@ def preprocess_dataframe(df):
     df = pd.get_dummies(df, columns=["Mjob", "Fjob", "guardian"], drop_first=True)
 
     # Create the at_risk label (for reference/reporting, not used as a feature)
-    # test2 is the near-final assessment, not the actual final exam
-    df["at_risk"] = (df["test2"] < 10).astype(int)
+    # test2 is the near-final assessment, not the actual final exam — may be missing
+    # if the lecturer uploaded before test2 was given (pending the actual outcome)
+    df["at_risk"] = df["test2"].apply(lambda v: int(v < 10) if pd.notna(v) else None)
 
     summary = {
         "original_records": before,
@@ -1329,8 +1638,15 @@ def get_demographic_breakdown(df):
     male_df = df[df["sex"] == 1]
     female_df = df[df["sex"] == 0]
 
-    male_high_count = int((male_df["risk_tier"] == "High").sum())
-    female_high_count = int((female_df["risk_tier"] == "High").sum())
+    def tier_count(group_df, tier):
+        return int((group_df["risk_tier"] == tier).sum())
+
+    male_high_count = tier_count(male_df, "High")
+    female_high_count = tier_count(female_df, "High")
+    male_medium_count = tier_count(male_df, "Medium")
+    female_medium_count = tier_count(female_df, "Medium")
+    male_low_count = tier_count(male_df, "Low")
+    female_low_count = tier_count(female_df, "Low")
 
     male_at_risk_pct = round(male_high_count / len(male_df) * 100, 1) if len(male_df) > 0 else 0
     female_at_risk_pct = round(female_high_count / len(female_df) * 100, 1) if len(female_df) > 0 else 0
@@ -1344,7 +1660,55 @@ def get_demographic_breakdown(df):
         "female_at_risk_pct": female_at_risk_pct,
         "male_high_count": male_high_count,
         "female_high_count": female_high_count,
+        "male_medium_count": male_medium_count,
+        "female_medium_count": female_medium_count,
+        "male_low_count": male_low_count,
+        "female_low_count": female_low_count,
     }
+
+def get_gender_tier_breakdown_single(df, class_name):
+    """Low/Medium/High counts for one class, split by gender and overall.
+    Shaped to match get_gender_tier_breakdown_per_class's output, so the same
+    tooltip JS works for the gender donut chart in the single-class dashboard."""
+    result = {
+        "overall": {"low": [], "medium": [], "high": []},
+        "female": {"low": [], "medium": [], "high": []},
+        "male": {"low": [], "medium": [], "high": []},
+    }
+    if df is None or len(df) == 0 or "sex" not in df.columns:
+        return result
+
+    for tier_key, tier_label in (("low", "Low"), ("medium", "Medium"), ("high", "High")):
+        subset = df[df["risk_tier"] == tier_label]
+        count = len(subset)
+        if count:
+            result["overall"][tier_key] = [{"class_name": class_name, "count": count}]
+        female_count = int((subset["sex"] == 0).sum())
+        male_count = count - female_count
+        if female_count:
+            result["female"][tier_key] = [{"class_name": class_name, "count": female_count}]
+        if male_count:
+            result["male"][tier_key] = [{"class_name": class_name, "count": male_count}]
+    return result
+
+
+def get_absence_risk_breakdown(df):
+    """High-risk percentage by fixed absence range, for the current class.
+    Used for the 'Risk by Absence Range' chart."""
+    if df is None or len(df) == 0 or "absences" not in df.columns:
+        return None
+
+    buckets = [("0-5", 0, 5), ("6-10", 6, 10), ("11-15", 11, 15), ("16+", 16, None)]
+    labels, high_pct, counts = [], [], []
+    for label, lo, hi in buckets:
+        subset = df[df["absences"] >= lo] if hi is None else df[(df["absences"] >= lo) & (df["absences"] <= hi)]
+        total = len(subset)
+        high = int((subset["risk_tier"] == "High").sum())
+        labels.append(label)
+        high_pct.append(round((high / total * 100), 1) if total else 0)
+        counts.append({"total": total, "high": high})
+
+    return {"labels": labels, "high_pct": high_pct, "counts": counts}
 
 MONTH_ORDER = {
     "January": 1, "February": 2, "March": 3, "April": 4, "May": 5, "June": 6,
@@ -1368,10 +1732,21 @@ def get_aggregate_demographics(source):
     females = [r for r in latest.values() if str(r["sex"]) == "0"]
     total = len(latest)
 
+    def high_count(group):
+        return sum(1 for r in group if r["risk_tier"] == "High")
+
     def high_pct(group):
         if not group:
             return 0
-        return round(sum(1 for r in group if r["risk_tier"] == "High") / len(group) * 100, 1)
+        return round(high_count(group) / len(group) * 100, 1)
+
+    def tier_count(group, tier):
+        return sum(1 for r in group if r["risk_tier"] == tier)
+
+    def tier_pct(group, tier):
+        if not group:
+            return 0
+        return round(tier_count(group, tier) / len(group) * 100, 1)
 
     return {
         "male_count": len(males),
@@ -1380,7 +1755,113 @@ def get_aggregate_demographics(source):
         "female_pct": round(len(females) / total * 100, 1),
         "male_at_risk_pct": high_pct(males),
         "female_at_risk_pct": high_pct(females),
+        "male_high_count": high_count(males),
+        "female_high_count": high_count(females),
+        "male_low_count": tier_count(males, "Low"),
+        "male_medium_count": tier_count(males, "Medium"),
+        "female_low_count": tier_count(females, "Low"),
+        "female_medium_count": tier_count(females, "Medium"),
+        "male_low_pct": tier_pct(males, "Low"),
+        "male_medium_pct": tier_pct(males, "Medium"),
+        "male_high_pct": tier_pct(males, "High"),
+        "female_low_pct": tier_pct(females, "Low"),
+        "female_medium_pct": tier_pct(females, "Medium"),
+        "female_high_pct": tier_pct(females, "High"),
     }
+
+def _age_breakdown_from_rows(rows):
+    """Shared helper: builds {labels, counts, average_age} from any iterable
+    of rows/dicts that have an 'age' key — used for the admin's
+    demographics-only dashboard (no risk data involved)."""
+    ages = [int(r["age"]) for r in rows]
+    if not ages:
+        return None
+    counts = {}
+    for a in ages:
+        counts[a] = counts.get(a, 0) + 1
+    sorted_ages = sorted(counts.keys())
+    return {
+        "labels": [str(a) for a in sorted_ages],
+        "counts": [counts[a] for a in sorted_ages],
+        "average_age": round(sum(ages) / len(ages), 1),
+    }
+
+
+def get_aggregate_age_breakdown(source):
+    """Age distribution across several classes/semesters, deduplicated so each
+    physical student counts once (their most recent semester)."""
+    latest = {}
+    for info in sorted(source.values(), key=lambda i: semester_sort_key(i["semester"])):
+        for row in get_class_students_summary(info["id"]):
+            latest[(info["class_name"], row["student_id"])] = row
+    return _age_breakdown_from_rows(latest.values())
+
+
+def get_age_breakdown_from_df(df):
+    """Age distribution for a single class's DataFrame."""
+    if df is None or len(df) == 0:
+        return None
+    return _age_breakdown_from_rows(df.to_dict("records"))
+
+
+def get_master_demographics(class_name=None):
+    """Gender breakdown straight from students_master — reflects what Admin has
+    registered, independent of whether any lecturer has uploaded marks yet."""
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    if class_name:
+        cursor.execute("SELECT sex FROM students_master WHERE class_name = %s", (class_name,))
+    else:
+        cursor.execute("SELECT sex FROM students_master")
+    rows = cursor.fetchall()
+    cursor.close()
+    conn.close()
+
+    total = len(rows)
+    if total == 0:
+        return None
+
+    female_count = sum(1 for r in rows if r["sex"] == "F")
+    male_count = total - female_count
+
+    return {
+        "female_count": female_count,
+        "female_pct": round(female_count / total * 100, 1),
+        "male_count": male_count,
+        "male_pct": round(male_count / total * 100, 1),
+    }
+
+
+def get_master_age_breakdown(class_name=None):
+    """Age distribution straight from students_master."""
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    if class_name:
+        cursor.execute("SELECT age FROM students_master WHERE class_name = %s", (class_name,))
+    else:
+        cursor.execute("SELECT age FROM students_master")
+    rows = cursor.fetchall()
+    cursor.close()
+    conn.close()
+    return _age_breakdown_from_rows(rows)
+
+
+def get_master_total_and_classes(class_name=None):
+    """Total registered students (and distinct class count) from students_master."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    if class_name:
+        cursor.execute("SELECT COUNT(*) FROM students_master WHERE class_name = %s", (class_name,))
+        total = cursor.fetchone()[0]
+        class_count = 1 if total > 0 else 0
+    else:
+        cursor.execute("SELECT COUNT(*) FROM students_master")
+        total = cursor.fetchone()[0]
+        cursor.execute("SELECT COUNT(DISTINCT class_name) FROM students_master")
+        class_count = cursor.fetchone()[0]
+    cursor.close()
+    conn.close()
+    return total, class_count
 
 def count_high_absence_students(source):
     """Deduplicated count of students with more than 10 absences, across the current view."""
@@ -1489,6 +1970,108 @@ def get_tier_breakdown_per_class(source):
         breakdown["high"].append({"class_name": cname, "count": info["high_count"]})
     return breakdown
 
+def get_gender_tier_breakdown_per_class(source):
+    """Low/Medium/High student counts for each class, split by gender and overall,
+    using each physical student's most recent semester. Used for tooltip detail
+    on the Risk Distribution by Gender chart."""
+    latest = {}
+    class_names_seen = set()
+    for info in sorted(source.values(), key=lambda i: semester_sort_key(i["semester"])):
+        cname = info["class_name"]
+        class_names_seen.add(cname)
+        for row in get_class_students_summary(info["id"]):
+            latest[(cname, row["student_id"])] = (cname, row)
+
+    counts = {
+        "overall": {"low": {}, "medium": {}, "high": {}},
+        "female": {"low": {}, "medium": {}, "high": {}},
+        "male": {"low": {}, "medium": {}, "high": {}},
+    }
+
+    def bump(group, tier, cname):
+        counts[group][tier][cname] = counts[group][tier].get(cname, 0) + 1
+
+    for cname, row in latest.values():
+        tier = row["risk_tier"]
+        if tier not in ("Low", "Medium", "High"):
+            continue
+        tier_key = tier.lower()
+        bump("overall", tier_key, cname)
+        gender_group = "female" if str(row["sex"]) == "0" else "male"
+        bump(gender_group, tier_key, cname)
+
+    result = {}
+    for group in ("overall", "female", "male"):
+        result[group] = {}
+        for tier_key in ("low", "medium", "high"):
+            result[group][tier_key] = [
+                {"class_name": cname, "count": counts[group][tier_key][cname]}
+                for cname in sorted(class_names_seen)
+                if counts[group][tier_key].get(cname)
+            ]
+    return result
+
+def get_intervention_outcomes(class_id):
+    """Tracks how the class's at-risk students are trending once Test 2 becomes
+    available: how many have ever been notified (advisor alert or attendance
+    reminder), how many improved vs stayed at risk vs worsened (per
+    compute_student_status's probability-delta rule — the same rule used on the
+    Students page Status column, so the two stay consistent), and how many are
+    still awaiting Test 2."""
+    df = get_class_dataframe(class_id)
+    if "student_id" not in df.columns or "risk_tier" not in df.columns:
+        return None
+
+    has_outcome_col = "actual_at_risk" in df.columns
+    has_final_col = "final_risk_probability" in df.columns
+
+    improved = 0
+    stayed_at_risk = 0
+    worsened = 0
+    pending = 0
+
+    for _, s in df.iterrows():
+        actual = s.get("actual_at_risk") if has_outcome_col else None
+        final_prob = s.get("final_risk_probability") if has_final_col else None
+        status = compute_student_status(
+            s["risk_tier"],
+            actual if pd.notna(actual) else None,
+            s.get("risk_probability"),
+            final_prob if pd.notna(final_prob) else None,
+        )
+
+        if status == "Improved":
+            improved += 1
+        elif status == "Stayed At Risk":
+            stayed_at_risk += 1
+        elif status == "Worsened":
+            worsened += 1
+        elif status == "Awaiting Test 2":
+            pending += 1
+        # "On Track" isn't counted here — this strip is specifically about
+        # students who were ever flagged at risk or turned out at risk.
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        "SELECT COUNT(DISTINCT student_id) AS cnt FROM interventions WHERE class_id = %s",
+        (class_id,),
+    )
+    notified_count = cursor.fetchone()["cnt"]
+    cursor.close()
+    conn.close()
+
+    if improved + stayed_at_risk + worsened + pending + notified_count == 0:
+        return None
+
+    return {
+        "notified": notified_count,
+        "improved": improved,
+        "stayed_at_risk": stayed_at_risk,
+        "worsened": worsened,
+        "pending": pending,
+    }
+
 def get_probability_distribution(dfs_with_names):
     """Histogram of risk_probability across 10%-wide bins, combined and broken down per class."""
     import pandas as pd
@@ -1548,12 +2131,12 @@ def get_stacked_distribution(df, field, num_bins=5):
     values = df[field]
     min_val, max_val = values.min(), values.max()
 
-    # If every student has the same value (or the range is too narrow to split into
-    # num_bins distinct whole-number buckets), fall back to a single bucket covering
-    # the whole range, rather than producing duplicate rounded labels.
+    # If the range is too narrow to split into num_bins distinct whole-number ranges,
+    # bin by each individual whole-number value instead (e.g. "0", "1", "2", "3")
+    # rather than lumping everyone into one bucket.
     if max_val - min_val < num_bins:
-        labels = [f"{int(min_val)}-{int(max_val)}"]
-        bin_index = pd.Series([labels[0]] * len(values), index=values.index)
+        labels = [str(v) for v in range(int(min_val), int(max_val) + 1)]
+        bin_index = values.round().astype(int).astype(str)
     else:
         bin_edges = [min_val + (max_val - min_val) * i / num_bins for i in range(num_bins + 1)]
         labels = []
@@ -1658,9 +2241,15 @@ def validate_categorical_values(df):
 
 @app.route("/import")
 def import_page():
+    prefill = {
+        "class_name": request.args.get("class_name", ""),
+        "subject": request.args.get("subject", ""),
+        "semester_month": request.args.get("semester_month", ""),
+        "semester_year": request.args.get("semester_year", ""),
+    }
     if is_admin():
-        return render_template("import.html")
-    return render_template("import.html", subject_options=get_teacher_subjects(session["user_id"]))
+        return render_template("import.html", prefill=prefill, master_class_names=get_master_class_names())
+    return render_template("import.html", subject_options=get_teacher_subjects(session["user_id"]), prefill=prefill)
 
 @app.route("/subjects/add", methods=["POST"])
 def add_subject():
@@ -1745,7 +2334,12 @@ def students_page():
         page = to_int(request.args.get("page"), 1, 1, 100000)
         per_page = to_int(request.args.get("per_page"), 25, 1, 100)
 
-        raw_rows = get_all_students_for_admin(None if selected_class == "all" else selected_class)
+        # selected_class may be a plain class name (from this page's own Class dropdown)
+        # or a "Name (Semester)" class_key (from a dashboard link to one specific offering).
+        # Strip to the plain name for the SQL-level pre-filter; _scoped_admin below still
+        # matches precisely against the full class_key when one was given.
+        plain_class_name = selected_class.rsplit(" (", 1)[0] if selected_class != "all" else "all"
+        raw_rows = get_all_students_for_admin(None if plain_class_name == "all" else plain_class_name)
 
         for row in raw_rows:
             row["sex"] = "M" if row["sex"] == "1" else "F"
@@ -1764,7 +2358,7 @@ def students_page():
         def _scoped_admin(exclude):
             result = raw_rows
             if exclude != "class" and selected_class != "all":
-                result = [r for r in result if r["class_name"] == selected_class]
+                result = [r for r in result if r["class_name"] == selected_class or r["class_key"] == selected_class]
             if exclude != "year" and selected_year != "all":
                 result = [r for r in result if r["semester"].split()[-1] == selected_year]
             if exclude != "semester" and selected_semester != "all":
@@ -1802,6 +2396,12 @@ def students_page():
         if search_query:
             all_rows = [r for r in all_rows if search_query in str(r["student_id"])]
 
+        filters_active = (
+            selected_class != "all" or selected_year != "all" or selected_semester != "all"
+            or selected_subject != "all" or selected_tier != "" or search_query != ""
+            or absence_min is not None or absence_max is not None
+        )
+
         with_marks = [r for r in all_rows if r["has_marks"]]
         total_count = len(all_rows)
         at_risk_count = sum(1 for r in with_marks if r["risk_tier"] == "High")
@@ -1831,6 +2431,7 @@ def students_page():
             search_query=search_query,
             absence_min=absence_min,
             absence_max=absence_max,
+            filters_active=filters_active,
             total_count=total_count,
             at_risk_count=at_risk_count,
             at_risk_percentage=at_risk_percentage,
@@ -1853,7 +2454,9 @@ def students_page():
     selected_semester = request.args.get("semester", "all")
     selected_tier = request.args.get("tier", "")
     selected_subject = request.args.get("subject", "all")
+    selected_status = request.args.get("status", "")
     search_query = request.args.get("search", "").strip()
+
     def to_int(value, default, low, high):
         try:
             return max(low, min(int(value), high))
@@ -1913,6 +2516,8 @@ def students_page():
             row["class_name"] = info["class_name"]
             row["class_key"] = key
             row["semester"] = info["semester"]
+            row["notified"] = bool(row["notified"])
+            row["status"] = compute_student_status(row["risk_tier"], row.get("actual_at_risk"), row.get("risk_probability"), row.get("final_risk_probability"))
         all_students.extend(rows)
 
     absence_min = request.args.get("absence_min", type=int)
@@ -1929,9 +2534,19 @@ def students_page():
         else:
             all_students = [s for s in all_students if s["risk_tier"] == selected_tier]
 
+    # Server-side status filter (Improved / Stayed At Risk / Worsened / On Track / Awaiting Test 2)
+    if selected_status:
+        all_students = [s for s in all_students if s["status"] == selected_status]
+
     # Server-side search by student ID
     if search_query:
         all_students = [s for s in all_students if search_query in str(s["student_id"])]
+
+    filters_active = (
+        selected_class != "all" or selected_year != "all" or selected_semester != "all"
+        or selected_subject != "all" or selected_tier != "" or selected_status != "" or search_query != ""
+        or absence_min is not None or absence_max is not None
+    )
 
     # Total Students: deduplicated (each physical student counted once)
     unique_student_keys = set((s["class_name"], s["student_id"]) for s in all_students)
@@ -1963,10 +2578,12 @@ def students_page():
         selected_semester=selected_semester,
         selected_tier=selected_tier,
         selected_subject=selected_subject,
+        selected_status=selected_status,
         available_subjects=get_available_subjects(year_filtered_classes),
         absence_min=absence_min,
         absence_max=absence_max,
         search_query=search_query,
+        filters_active=filters_active,
         students=paginated_students,
         total_count=total_count,
         unique_student_count=unique_student_count,
@@ -2034,13 +2651,13 @@ def export_class_csv(class_id):
     for _, s in df.iterrows():
         writer.writerow([
             int(s["student_id"]),
-            "M" if s["sex"] == 1 else "F",
+            excel_safe("M" if s["sex"] == 1 else "F"),
             int(s["age"]),
             int(s["failures"]),
             int(s["absences"]),
             int(s["quiz"]),
             round(float(s["risk_probability"]) * 100, 1),
-            s["risk_tier"],
+            excel_safe(s["risk_tier"]),
         ])
 
     log_event("class_report_exported", detail=f"{row['class_name']} ({row['semester']}), CSV")
@@ -2053,6 +2670,176 @@ def export_class_csv(class_id):
         as_attachment=True,
         download_name=filename,
     )
+
+
+@app.route("/dashboard/export-excel/<int:class_id>")
+def export_class_excel(class_id):
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    if is_admin():
+        cursor.execute(
+            "SELECT class_name, semester FROM classes WHERE id = %s",
+            (class_id,),
+        )
+    else:
+        teacher_id = session["user_id"]
+        cursor.execute(
+            "SELECT class_name, semester FROM classes WHERE id = %s AND teacher_id = %s",
+            (class_id, teacher_id),
+        )
+    row = cursor.fetchone()
+    cursor.close()
+    conn.close()
+
+    if row is None:
+        flash("Class not found or you don't have permission to export it.")
+        return redirect(url_for("dashboard_page"))
+
+    df = get_class_dataframe(class_id)
+    if len(df) == 0:
+        flash("This class has no students to export.")
+        return redirect(url_for("dashboard_page"))
+
+    tier_filter = request.args.get("tier")
+    if tier_filter == "High":
+        df = df[df["risk_tier"] == "High"]
+        if len(df) == 0:
+            flash("No High-risk students found for this class.")
+            return redirect(url_for("dashboard_page"))
+
+    export_rows = []
+    for _, s in df.iterrows():
+        export_rows.append({
+            "Student ID": int(s["student_id"]),
+            "Sex": excel_safe("M" if s["sex"] == 1 else "F"),
+            "Age": int(s["age"]),
+            "Failures": int(s["failures"]),
+            "Absences": int(s["absences"]),
+            "Quiz": excel_safe(int(s["quiz"])) if pd.notna(s.get("quiz")) else None,
+            "Lab/Tuto": excel_safe(int(s["labtuto"])) if "labtuto" in s.index and pd.notna(s.get("labtuto")) else None,
+            "Assignment": excel_safe(int(s["assignment"])) if "assignment" in s.index and pd.notna(s.get("assignment")) else None,
+            "Test 1": excel_safe(int(s["test1"])) if "test1" in s.index and pd.notna(s.get("test1")) else None,
+            "Test 2": excel_safe(int(s["test2"])) if "test2" in s.index and pd.notna(s.get("test2")) else None,
+            "Risk Probability (%)": round(float(s["risk_probability"]) * 100, 1),
+            "Risk Tier": excel_safe(s["risk_tier"]),
+        })
+    export_df = pd.DataFrame(export_rows)
+
+    output = io_module.BytesIO()
+    export_df.to_excel(output, index=False, engine="openpyxl", sheet_name="Class Report")
+    output.seek(0)
+
+    log_event("class_report_exported", detail=f"{row['class_name']} ({row['semester']}), Excel")
+
+    filename = f"{row['class_name']}_{row['semester']}_report{'_high_risk' if tier_filter == 'High' else ''}.xlsx".replace(" ", "_")
+    return send_file(
+        output,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True,
+        download_name=filename,
+    )
+
+
+@app.route("/dashboard/export-pdf/<int:class_id>")
+def export_class_pdf(class_id):
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.units import mm
+    from reportlab.lib import colors
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    if is_admin():
+        cursor.execute(
+            "SELECT class_name, semester FROM classes WHERE id = %s",
+            (class_id,),
+        )
+    else:
+        teacher_id = session["user_id"]
+        cursor.execute(
+            "SELECT class_name, semester FROM classes WHERE id = %s AND teacher_id = %s",
+            (class_id, teacher_id),
+        )
+    row = cursor.fetchone()
+    cursor.close()
+    conn.close()
+
+    if row is None:
+        flash("Class not found or you don't have permission to export it.")
+        return redirect(url_for("dashboard_page"))
+
+    df = get_class_dataframe(class_id)
+    if len(df) == 0:
+        flash("This class has no students to export.")
+        return redirect(url_for("dashboard_page"))
+
+    tier_filter = request.args.get("tier")
+    if tier_filter == "High":
+        df = df[df["risk_tier"] == "High"]
+        if len(df) == 0:
+            flash("No High-risk students found for this class.")
+            return redirect(url_for("dashboard_page"))
+
+    df = df.sort_values("risk_probability", ascending=False)
+
+    buf = io_module.BytesIO()
+    doc = SimpleDocTemplate(
+        buf, pagesize=landscape(A4),
+        topMargin=15 * mm, bottomMargin=15 * mm,
+        leftMargin=12 * mm, rightMargin=12 * mm,
+    )
+    styles = getSampleStyleSheet()
+    elements = []
+
+    elements.append(Paragraph(f"EduHelp â€” Class Risk Report{' (High Risk Only)' if tier_filter == 'High' else ''}", styles["Title"]))
+    elements.append(Paragraph(f"Class: {row['class_name']} ({row['semester']})", styles["Normal"]))
+    elements.append(Paragraph(f"Generated: {datetime.now().strftime('%d %B %Y')}", styles["Normal"]))
+    elements.append(Spacer(1, 8 * mm))
+
+    headers = ["ID", "Sex", "Age", "Fail", "Absence", "Quiz", "Lab/Tuto", "Assign", "Test 1", "Test 2", "Risk %", "Tier"]
+    data = [headers]
+    for _, s in df.iterrows():
+        data.append([
+            excel_safe(int(s["student_id"])),
+            excel_safe("M" if s["sex"] == 1 else "F"),
+            excel_safe(int(s["age"])),
+            excel_safe(int(s["failures"])),
+            excel_safe(int(s["absences"])),
+            excel_safe(int(s["quiz"])) if pd.notna(s.get("quiz")) else excel_safe("—"),
+            excel_safe(int(s["labtuto"])) if "labtuto" in s.index and pd.notna(s.get("labtuto")) else excel_safe("—"),
+            excel_safe(int(s["assignment"])) if "assignment" in s.index and pd.notna(s.get("assignment")) else excel_safe("—"),
+            excel_safe(int(s["test1"])) if "test1" in s.index and pd.notna(s.get("test1")) else excel_safe("—"),
+            excel_safe(int(s["test2"])) if "test2" in s.index and pd.notna(s.get("test2")) else excel_safe("—"),
+            excel_safe(f"{round(float(s['risk_probability']) * 100, 1)}%"),
+            excel_safe(s["risk_tier"]),
+        ])
+
+    table = Table(data, repeatRows=1)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2f5aa8")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTSIZE", (0, 0), (-1, -1), 8),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cccccc")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f4f4f4")]),
+    ]))
+    elements.append(table)
+
+    doc.build(elements)
+    buf.seek(0)
+
+    log_event("class_report_exported", detail=f"{row['class_name']} ({row['semester']}), PDF")
+
+    filename = f"{row['class_name']}_{row['semester']}_report{'_high_risk' if tier_filter == 'High' else ''}.pdf".replace(" ", "_")
+    return send_file(
+        buf,
+        mimetype="application/pdf",
+        as_attachment=True,
+        download_name=filename,
+    )
+
+
 @app.route("/student/<class_name>/<int:student_id>/export-pdf")
 def export_student_pdf(class_name, student_id):
     from reportlab.lib.pagesizes import A4
@@ -2140,14 +2927,47 @@ def export_student_pdf(class_name, student_id):
         ("Address", "Urban" if student["address"] == 0 else "Rural"),
         ("Failures", int(student["failures"])),
         ("Absences", int(student["absences"])),
-        ("Quiz Score", int(student["quiz"])),
         ("Health", int(student["health"])),
         ("Activities", "Yes" if student["activities"] == 1 else "No"),
+        ("Quiz Score", int(student["quiz"]) if pd.notna(student.get("quiz")) else "—"),
+        ("Lab/Tuto Score", int(student["labtuto"]) if "labtuto" in student.index and pd.notna(student.get("labtuto")) else "—"),
+        ("Assignment Score", int(student["assignment"]) if "assignment" in student.index and pd.notna(student.get("assignment")) else "—"),
+        ("Test 1 Score", int(student["test1"]) if "test1" in student.index and pd.notna(student.get("test1")) else "—"),
     ]
     for label, value in fields:
         c.drawString(20 * mm, y, f"{label}:")
         c.drawString(70 * mm, y, str(value))
         y -= 8 * mm
+
+    # Test 2 Outcome — display only, not used in the risk prediction model
+    actual_at_risk = student["actual_at_risk"] if "actual_at_risk" in student.index and pd.notna(student["actual_at_risk"]) else None
+    if actual_at_risk is not None:
+        predicted_at_risk = student["risk_tier"] == "High"
+        test2_value = int(student["test2"]) if "test2" in student.index and pd.notna(student["test2"]) else "—"
+ 
+        if predicted_at_risk and actual_at_risk == 0:
+            comparison_label = "Improving — predicted at risk, but Test 2 shows they're no longer at risk. \nEarly intervention may be working — if this trend continues, they may perform well in the Final Exam."
+        elif not predicted_at_risk and actual_at_risk == 1:
+            comparison_label = "Declined — predicted not at risk, but Test 2 shows they are now at risk."
+        elif predicted_at_risk and actual_at_risk == 1:
+            comparison_label = "Prediction matched — student remains at risk."
+        else:
+            comparison_label = "Prediction matched — student remains on track."
+
+        y -= 4 * mm
+        c.setFont("Helvetica-Bold", 12)
+        c.drawString(20 * mm, y, "Test 2 Outcome (display only — not used in risk prediction)")
+        y -= 8 * mm
+        c.setFont("Helvetica", 11)
+        c.drawString(20 * mm, y, f"Test 2 Score: {test2_value}/20")
+        y -= 8 * mm
+        c.drawString(20 * mm, y, f"Predicted: {'At Risk' if predicted_at_risk else 'Not At Risk'}   |   Actual: {'At Risk' if actual_at_risk else 'Not At Risk'}")
+        y -= 8 * mm
+        c.setFont("Helvetica-Oblique", 10)
+        for line in comparison_label.split("\n"):
+            c.drawString(20 * mm, y, line)
+            y -= 6 * mm
+        y -= 4 * mm
 
     c.setFont("Helvetica-Oblique", 8)
     c.drawString(20 * mm, 15 * mm, "This report is generated by EduHelp's academic risk prediction system and is intended to support, not replace, teacher judgement.")
@@ -2249,7 +3069,7 @@ def upload():
     elif ids.duplicated().any():
         validation_errors.append("Student ids must be unique within a class.")
 
-    numeric_cols = ["absences", "quiz", "test1", "test2"]
+    numeric_cols = ["absences", "quiz", "assignment", "labtuto", "test1"]
     bad_numeric_details = []
     for c in numeric_cols:
         bad_mask = pd.to_numeric(df[c], errors="coerce").isna()
@@ -2258,6 +3078,17 @@ def upload():
             row_list = ", ".join(str(r) for r in bad_rows[:5])
             more_note = f" (+{len(bad_rows) - 5} more)" if len(bad_rows) > 5 else ""
             bad_numeric_details.append(f"'{c}' (rows: {row_list}{more_note})")
+
+    # test2 is optional: only validate rows where the lecturer actually filled it in
+    if "test2" in df.columns:
+        test2_filled = df["test2"].notna() & (df["test2"].astype(str).str.strip() != "")
+        bad_mask = pd.to_numeric(df.loc[test2_filled, "test2"], errors="coerce").isna()
+        if bad_mask.any():
+            bad_rows = (df.index[test2_filled][bad_mask] + 2).tolist()
+            row_list = ", ".join(str(r) for r in bad_rows[:5])
+            more_note = f" (+{len(bad_rows) - 5} more)" if len(bad_rows) > 5 else ""
+            bad_numeric_details.append(f"'test2' (rows: {row_list}{more_note})")
+
     if bad_numeric_details:
         validation_errors.append("These columns must contain numbers only, with no blanks: " + "; ".join(bad_numeric_details))
 
@@ -2266,6 +3097,7 @@ def upload():
         return redirect(url_for("import_page"))
 
     df[numeric_cols] = df[numeric_cols].apply(pd.to_numeric)
+    df["test2"] = pd.to_numeric(df["test2"], errors="coerce") if "test2" in df.columns else pd.NA
     df["student id"] = ids.astype(int)
     df = df.rename(columns={"student id": "student_id"})
 
@@ -2293,7 +3125,8 @@ def upload():
         )
         return redirect(url_for("import_page"))
 
-    # Merge: admin-held demographic/background fields + this lecturer's absences/quiz/test1/test2
+    # Merge: admin-held demographic/background fields + this lecturer's
+    # absences/quiz/assignment/labtuto/test1 (+ optional test2)
     merged_rows = []
     for _, row in df.iterrows():
         master = master_rows[row["student_id"]]
@@ -2301,8 +3134,10 @@ def upload():
             "student_id": row["student_id"],
             "absences": row["absences"],
             "quiz": row["quiz"],
+            "assignment": row["assignment"],
+            "labtuto": row["labtuto"],
             "test1": row["test1"],
-            "test2": row["test2"],
+            "test2": row["test2"],  # may be NaN if not yet available
             "sex": master["sex"],
             "age": master["age"],
             "address": master["address"],
@@ -2400,12 +3235,30 @@ def upload():
             student_dict = student.to_dict()
             # Convert any non-JSON-safe types (like numpy numbers) to plain Python types
             student_dict = {k: (v.item() if hasattr(v, "item") else v) for k, v in student_dict.items()}
+            # Drop any NaN values entirely (e.g. test2 not yet submitted for this
+            # specific student in a mixed-upload class) rather than letting a literal
+            # NaN leak into the stored JSON — MySQL's JSON column rejects a bare NaN
+            # token as invalid JSON, and "missing" should mean "key absent", consistent
+            # with every other place in this code that checks `"test2" in student.index`.
+            student_dict = {k: v for k, v in student_dict.items() if not (isinstance(v, float) and v != v)}
 
             # Re-attach the original text values (lost during one-hot encoding) for display
             raw_vals = raw_lookup.get(int(student["student_id"]), {})
             student_dict["Mjob"] = raw_vals.get("Mjob")
             student_dict["Fjob"] = raw_vals.get("Fjob")
             student_dict["guardian"] = raw_vals.get("guardian")
+
+            # If this upload (or re-upload) already includes test2, record the actual
+            # outcome right away so the Test 2 Outcome comparison works immediately,
+            # the same way a single-student Test 2 update does.
+            if pd.notna(student["test2"]):
+                student_dict["actual_at_risk"] = int(student["test2"] < 10)
+
+                if final_model is not None:
+                    X_row_final = pd.DataFrame([student_dict]).reindex(columns=final_feature_cols, fill_value=0)
+                    final_probability = float(final_model.predict_proba(X_row_final)[0][1])
+                    student_dict["final_risk_probability"] = final_probability
+                    student_dict["final_risk_tier"] = tier_from_probability_final(final_probability)
 
             cursor.execute(
                 """INSERT INTO students (class_id, student_number, email, risk_probability, risk_tier, full_data)
@@ -2429,8 +3282,6 @@ def upload():
     if at_risk_count > 0:
         add_notification(f"{int(at_risk_count)} at-risk students identified in {class_name}", category="high_risk", link_url=url_for("students_page", **{"class": class_key, "tier": "High"}))
 
-    absence_flagged_count = int((df_clean["absences"] > 10).sum())
-    support_flagged_count = int((df_clean["activities"] == 0).sum())
 
     flash(
         f"{class_key} uploaded successfully. {total_students} students analyzed, "
@@ -2438,15 +3289,20 @@ def upload():
         "success"
     )
 
-    if get_settings(teacher_id)["email_reminders_enabled"] and (absence_flagged_count > 0 or support_flagged_count > 0):
-        session["pending_email_class_id"] = class_id
-        session["pending_email_class_key"] = class_key
-        session["pending_email_absence_count"] = absence_flagged_count
-        session["pending_email_support_count"] = support_flagged_count
-
     return redirect(url_for("dashboard_page", **{"class": class_key}))
 
 RISK_COLORS = {"Low": "#27ae60", "Medium": "#e67e22", "High": "#e74c3c"}
+
+def get_master_class_names():
+    """Distinct class names registered in students_master, for the admin's
+    Class filter — independent of whether any lecturer has uploaded marks."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT DISTINCT class_name FROM students_master ORDER BY class_name")
+    names = [row[0] for row in cursor.fetchall()]
+    cursor.close()
+    conn.close()
+    return names
 
 def get_all_master_classes():
     """All distinct class names registered in the master database, each with its student count."""
@@ -2496,6 +3352,8 @@ def get_all_students_for_admin(class_name_filter=None):
             sm.failures,
             sm.activities,
             sm.health,
+            sm.student_email,
+            sm.advisor_email,
             c.id AS class_id,
             s.risk_tier,
             s.risk_probability,
@@ -2577,7 +3435,10 @@ def delete_class(class_id):
     try:
         conn = get_db_connection()
         cursor = conn.cursor()
-        cursor.execute("SELECT class_name FROM classes WHERE id = %s AND teacher_id = %s", (class_id, teacher_id))
+        if is_admin():
+            cursor.execute("SELECT class_name FROM classes WHERE id = %s", (class_id,))
+        else:
+            cursor.execute("SELECT class_name FROM classes WHERE id = %s AND teacher_id = %s", (class_id, teacher_id))
         result = cursor.fetchone()
 
         if result is None:
@@ -2587,6 +3448,7 @@ def delete_class(class_id):
             return redirect(url_for("dashboard_page"))
 
         class_name = result[0]
+        cursor.execute("DELETE FROM students WHERE class_id = %s", (class_id,))
         cursor.execute("DELETE FROM classes WHERE id = %s", (class_id,))
         conn.commit()
         cursor.close()
@@ -2601,24 +3463,102 @@ def delete_class(class_id):
     flash(f"{class_name} has been deleted successfully.", "success")
     return redirect(url_for("dashboard_page"))
 
-@app.route("/confirm-emails", methods=["POST"])
+def send_attendance_reminders(class_id, class_name):
+    """Sends attendance-reminder emails to students flagged for low attendance,
+    plus one summary email to the teacher about students needing extra support
+    (no extracurricular activities). Returns the number of emails sent."""
+    safe_class = escape(class_name)
+    df_clean = get_class_dataframe(class_id)
+
+    absence_flagged = []
+    support_flagged = []
+
+    for _, student in df_clean.iterrows():
+        reasons = get_at_risk_reasons(student)
+        row = {
+            "student_id": student["student_id"],
+            "class_name": safe_class,
+            "failures": int(student["failures"]),
+            "absences": int(student["absences"]),
+            "activities": "No" if student["activities"] == 0 else "Yes",
+            "risk_tier": student["risk_tier"],
+            "email": student["student_email"],
+        }
+        if "absences" in reasons:
+            absence_flagged.append(row)
+        if "no_activities" in reasons:
+            support_flagged.append(row)
+
+    def build_table_html(rows, title):
+        table_rows = "".join(
+            f"<tr><td>{r['student_id']}</td><td>{r['class_name']}</td>"
+            f"<td>{r['failures']}</td><td>{r['absences']}</td>"
+            f"<td>{r['activities']}</td><td>{r['risk_tier']}</td></tr>"
+            for r in rows
+        )
+        return f"""
+        <h3>{title}</h3>
+        <table border="1" cellpadding="8" cellspacing="0" style="border-collapse:collapse;">
+            <tr style="background:#f0f0f0;">
+                <th>Student ID</th><th>Class</th><th>Failures</th>
+                <th>Absences</th><th>Activities</th><th>Risk Tier</th>
+            </tr>
+            {table_rows}
+        </table>
+        """
+
+    emails_sent = 0
+    for r in absence_flagged:
+        html = f"""
+        <p>Hello and good morning, Student {r['student_id']},</p>
+        <p>Your attendance is concerning, where in our records show {r['absences']} absences.
+        Please make sure to come to class regularly, as consistent attendance is
+        important for your academic performance.</p>
+        <p>Best regards,<br>EduHelp</p>
+        """
+        send_email(r["email"], f"Attendance Reminder - {class_name}", html)
+        emails_sent += 1
+
+    record_interventions(class_id, [r["student_id"] for r in absence_flagged], "student")
+
+    if support_flagged:
+        table_html = build_table_html(support_flagged, f"Students Needing Attention — {safe_class}")
+        html = f"""
+        <p>Hello,</p>
+        <p>The following students in <strong>{safe_class}</strong> have been identified as needing
+        additional attention, as they are not currently involved in any extracurricular activities. Please consider
+        focusing extra care on these students.</p>
+        {table_html}
+        <p>Best regards,<br>EduHelp</p>
+        """
+        send_email(EMAIL_ADDRESS, f"At-Risk Student Alert - {class_name}", html)
+        emails_sent += 1
+
+    if emails_sent > 0:
+        add_notification(f"{emails_sent} reminder email(s) sent for {class_name}", category="email")
+
+    log_event("reminder_emails_sent", detail=f"{emails_sent} email(s), {class_name}")
+    return emails_sent
+
+
+@app.route("/notify-students/<int:class_id>", methods=["POST"])
 @limiter.limit("3 per hour")
-def confirm_emails():
-    if "pending_email_class_id" not in session:
-        return redirect(url_for("home"))
+def notify_students(class_id):
+    teacher_id = session["user_id"]
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute("SELECT class_name FROM classes WHERE id = %s AND teacher_id = %s", (class_id, teacher_id))
+    row = cursor.fetchone()
+    cursor.close()
+    conn.close()
+    if row is None:
+        flash("Class not found or you don't have permission to notify for it.")
+        return redirect(url_for("dashboard_page"))
 
-    class_id = session["pending_email_class_id"]
-    class_key = session["pending_email_class_key"]
-    action = request.form.get("action")
-
-    session.pop("pending_email_class_id", None)
-    session.pop("pending_email_class_key", None)
-    session.pop("pending_email_absence_count", None)
-    session.pop("pending_email_support_count", None)
-
-    if action == "skip":
-        flash("Email reminders were skipped for this upload.", "success")
-        return redirect(url_for("dashboard_page", **{"class": class_key}))
+    class_name = row["class_name"]
+    emails_sent = send_attendance_reminders(class_id, class_name)
+    flash(f"{emails_sent} email(s) sent successfully.", "success")
+    return redirect(url_for("dashboard_page"))
 
     df_clean = get_class_dataframe(class_id)
     class_name = class_key.rsplit(" (", 1)[0]
@@ -2693,6 +3633,74 @@ def confirm_emails():
     flash(f"{emails_sent} email(s) sent successfully.", "success")
     return redirect(url_for("dashboard_page", **{"class": class_key}))
 
+def record_interventions(class_id, student_ids, intervention_type):
+    """Logs that each of these students was just sent an intervention email (advisor
+    alert or direct student reminder), so their outcome can later be compared against
+    students who weren't notified, once Test 2 is available."""
+    student_ids = [int(sid) for sid in student_ids]
+    if not student_ids:
+        return
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.executemany(
+            "INSERT INTO interventions (student_id, class_id, type) VALUES (%s, %s, %s)",
+            [(sid, class_id, intervention_type) for sid in student_ids],
+        )
+        conn.commit()
+        cursor.close()
+        conn.close()
+    except Exception as e:
+        print(f"Intervention log error: {e}")
+
+def compute_student_status(risk_tier, actual_at_risk_raw, risk_probability=None, final_risk_probability=None, improvement_threshold=0.05):
+    """Per-student version of the predicted-vs-Test 2 comparison used in
+    get_intervention_outcomes, for the Students page Status column.
+
+    This function has TWO distinct comparison strategies, chosen automatically
+    based on what data is available for this student — not a bug, an
+    intentional fallback:
+
+    1. PRIMARY PATH (used whenever both risk_probability and
+       final_risk_probability exist, i.e. the Stage 2 final-exam model has
+       run for this student): compares the ORIGINAL predicted probability
+       against the Final Exam model's probability. A drop of at least
+       `improvement_threshold` (5 percentage points by default) = Improved, a
+       rise of at least that much = Worsened. Anything smaller = unchanged —
+       shown as "Stayed At Risk" if still High risk, "On Track" otherwise.
+       This is the ONLY path that can correctly catch a case like: predicted
+       High risk, Test 2 technically clears the raw <10 cutoff, but the
+       final-exam probability actually went UP (a real case this logic was
+       built to fix — see tests).
+
+    2. FALLBACK PATH (used only when final_risk_probability is unavailable —
+       e.g. the Stage 2 model hasn't been trained/deployed yet for this
+       class): falls back to the raw actual_at_risk comparison (test2 < 10).
+       This is a coarser signal and can mislabel a case like the one above as
+       "Improved" when it isn't — an accepted limitation of this fallback,
+       not of the primary path."""
+    predicted_high = risk_tier == "High"
+    has_test2 = actual_at_risk_raw not in (None, "")
+
+    if not has_test2:
+        return "Awaiting Test 2" if predicted_high else "On Track"
+
+    if final_risk_probability not in (None, "") and risk_probability not in (None, ""):
+        diff = float(final_risk_probability) - float(risk_probability)
+        if diff <= -improvement_threshold:
+            return "Improved"
+        if diff >= improvement_threshold:
+            return "Worsened"
+        return "Stayed At Risk" if predicted_high else "On Track"
+
+    # Fallback for when the final-exam model isn't available/trained yet
+    actual = int(actual_at_risk_raw)
+    if predicted_high:
+        return "Improved" if actual == 0 else "Stayed At Risk"
+    if actual == 1:
+        return "Worsened"
+    return "On Track"
+
 @app.route("/notify-advisors/<int:class_id>", methods=["POST"])
 @limiter.limit("10 per hour")
 def notify_advisors(class_id):
@@ -2757,12 +3765,71 @@ def notify_advisors(class_id):
         send_email_raw(advisor_email, f"High-Risk Student Alert - {class_name}", html)
         sent += 1
 
+    notified_student_ids = [s["student_id"] for group in seen_advisors.values() for s in group]
+    record_interventions(class_id, notified_student_ids, "advisor")
+
     log_event("advisor_notified", detail=f"{class_name}: {sent} advisor(s) emailed, {skipped} student(s) with no advisor on file")
 
     if skipped > 0 and sent == 0:
         flash(f"No advisor email is on file for the High-risk students in {class_name} yet.")
     else:
         flash(f"Notified {sent} advisor(s) for {class_name}. {skipped} student(s) had no advisor email on file.", "success")
+    return redirect(url_for("dashboard_page"))
+
+@app.route("/notify-high-risk/<int:class_id>", methods=["POST"])
+@limiter.limit("10 per hour")
+def notify_high_risk(class_id):
+    teacher_id = session["user_id"]
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute("SELECT class_name FROM classes WHERE id = %s AND teacher_id = %s", (class_id, teacher_id))
+    row = cursor.fetchone()
+    cursor.close()
+    conn.close()
+    if row is None:
+        flash("Class not found or you don't have permission to notify for it.")
+        return redirect(url_for("dashboard_page"))
+
+    class_name = row["class_name"]
+    safe_class = escape(class_name)
+    df = get_class_dataframe(class_id)
+    high_df = df[df["risk_tier"] == "High"]
+
+    if high_df.empty:
+        flash("No High-risk students found for this class.")
+        return redirect(url_for("dashboard_page"))
+
+    to_notify = high_df[~high_df.apply(lambda r: "absences" in get_at_risk_reasons(r), axis=1)]
+
+    if to_notify.empty:
+        flash(f"Every High-risk student in {class_name} is already covered by the attendance reminder.")
+        return redirect(url_for("dashboard_page"))
+
+    emails_sent = 0
+    notified_ids = []
+    for _, student in to_notify.iterrows():
+        email = str(student.get("student_email", "")).strip()
+        if not email or email.lower() == "nan":
+            continue
+        html = f"""
+        <p>Hello, Student {int(student['student_id'])},</p>
+        <p>We'd like to check in with you — your recent academic performance in
+        <strong>{safe_class}</strong> suggests this could be a good time to reach out
+        for extra support. Please consider speaking with your teacher or academic advisor
+        to go over how things are going and what support is available.</p>
+        <p>Best regards,<br>EduHelp</p>
+        """
+        send_email(email, f"Check-in — {class_name}", html)
+        emails_sent += 1
+        notified_ids.append(student["student_id"])
+
+    record_interventions(class_id, notified_ids, "student_high_risk")
+
+    if emails_sent > 0:
+        add_notification(f"{emails_sent} high-risk check-in email(s) sent for {class_name}", category="email")
+
+    log_event("high_risk_students_notified", detail=f"{class_name}: {emails_sent} email(s)")
+    flash(f"{emails_sent} email(s) sent successfully.", "success")
     return redirect(url_for("dashboard_page"))
 
 @app.route("/notify-advisors-attendance/<int:class_id>", methods=["POST"])
@@ -2885,15 +3952,142 @@ def student_detail(class_name, student_id):
     if master_row and prediction_row and master_row["updated_at"] and prediction_row["updated_at"]:
         is_stale = master_row["updated_at"] > prediction_row["updated_at"]
 
-    return render_template("student_detail.html", student=student, class_name=class_name, risk_color=risk_color, risk_explanation=risk_explanation, progress=progress, is_stale=is_stale)
+    # Build the "performance this semester" checkpoint chart data (quiz -> lab/tuto ->
+    # assignment -> test1, in chronological order). Any score not yet available
+    # (e.g. class uploaded before this feature, or assignment/labtuto not yet collected)
+    # becomes None so the chart line skips that point instead of showing a false 0.
+    checkpoint_labels = ["Quiz", "Lab/Tuto", "Assignment", "Test 1", "Test 2"]
+    checkpoint_cols = ["quiz", "labtuto", "assignment", "test1", "test2"]
+    checkpoint_values = [
+        int(student[c]) if c in student.index and pd.notna(student[c]) else None
+        for c in checkpoint_cols
+    ]
+    has_checkpoint_data = any(v is not None for v in checkpoint_values)
+
+    # Predicted-vs-actual comparison (only meaningful once test2 has been recorded)
+    actual_at_risk = student["actual_at_risk"] if "actual_at_risk" in student.index and pd.notna(student["actual_at_risk"]) else None
+    has_actual_outcome = actual_at_risk is not None
+    predicted_at_risk = student["risk_tier"] == "High"
+    test2_value = int(student["test2"]) if "test2" in student.index and pd.notna(student["test2"]) else ""
+
+    has_final_prediction = "final_risk_probability" in student.index and pd.notna(student["final_risk_probability"])
+    final_risk_tier = student["final_risk_tier"] if has_final_prediction else None
+    final_risk_probability_pct = round(float(student["final_risk_probability"]) * 100) if has_final_prediction else None
+    final_risk_explanation = get_final_risk_explanation(student) if has_final_prediction else []
+
+    risk_agreement_note = None
+    risk_agreement_tone = None
+    if has_final_prediction:
+        tier_order = {"Low": 0, "Medium": 1, "High": 2}
+        tier_phrase = {
+            "High": "likely to score below 10/20 on the final exam",
+            "Medium": "at some risk of scoring below 10/20 on the final exam",
+            "Low": "not expected to score below 10/20 on the final exam",
+        }
+        if final_risk_tier == student["risk_tier"]:
+            risk_agreement_note = f"Both models agree this student is {final_risk_tier} risk — {tier_phrase[final_risk_tier]}."
+            risk_agreement_tone = "match"
+        elif tier_order[final_risk_tier] < tier_order[student["risk_tier"]]:
+            risk_agreement_note = f"The final-exam model now shows a lower risk tier ({final_risk_tier} — {tier_phrase[final_risk_tier]}) than the original early prediction ({student['risk_tier']}) — a positive signal, though still worth watching."
+            risk_agreement_tone = "good"
+        else:
+            risk_agreement_note = f"The final-exam model now shows a higher risk tier ({final_risk_tier} — {tier_phrase[final_risk_tier]}) than the original early prediction ({student['risk_tier']}) — worth a closer look."
+            risk_agreement_tone = "warning"
+
+    comparison_label = ""
+    comparison_tone = "match"
+    if has_actual_outcome:
+        if predicted_at_risk and actual_at_risk == 0:
+            comparison_label = "Improving — predicted at risk, but Test 2 shows they're no longer at risk.\nEarly intervention may be working — if this trend continues, they may perform well in the Final Exam."
+            comparison_tone = "good"
+        elif not predicted_at_risk and actual_at_risk == 1:
+            comparison_label = "Declined — predicted not at risk, but Test 2 shows they are now at risk. Worth checking in."
+            comparison_tone = "warning"
+        elif predicted_at_risk and actual_at_risk == 1:
+            comparison_label = "Prediction matched — student remains at risk, consistent with the early warning."
+        else:
+            comparison_label = "Prediction matched — student remains on track, consistent with the early assessment."
+
+    return render_template(
+        "student_detail.html", student=student, class_name=class_name, risk_color=risk_color,
+        risk_explanation=risk_explanation, progress=progress, is_stale=is_stale,
+        checkpoint_labels=checkpoint_labels, checkpoint_values=checkpoint_values,
+        has_checkpoint_data=has_checkpoint_data,
+        has_actual_outcome=has_actual_outcome, actual_at_risk=actual_at_risk,
+        predicted_at_risk=predicted_at_risk, test2_value=test2_value,
+        comparison_label=comparison_label, comparison_tone=comparison_tone,
+        has_final_prediction=has_final_prediction, final_risk_tier=final_risk_tier,
+        final_risk_probability_pct=final_risk_probability_pct, final_risk_explanation=final_risk_explanation,
+        risk_agreement_note=risk_agreement_note, risk_agreement_tone=risk_agreement_tone,
+    )
 
 EDITABLE_STUDENT_FIELDS = {
     "absences": {"type": "int", "min": 0, "max": 365},
-    "failures": {"type": "int", "min": 0, "max": 10},
     "quiz": {"type": "int", "min": 0, "max": 20},
-    "activities": {"type": "yesno"},
-    "health": {"type": "int", "min": 1, "max": 5},
+    "labtuto": {"type": "int", "min": 0, "max": 20},
+    "assignment": {"type": "int", "min": 0, "max": 20},
+    "test1": {"type": "int", "min": 0, "max": 20},
+    "test2": {"type": "int", "min": 0, "max": 20},
+    # failures/activities/health belong to Admin's master data (see MASTER_FIELDS) —
+    # a lecturer should only be able to edit the assessments they themselves submitted.
+    # test2 is excluded from feature_cols on purpose (see edit_student below) — it's
+    # only used to record the actual outcome once available, for predicted-vs-actual
+    # comparison, and to feed the Stage 2 final-exam model once it exists.
 }
+
+@app.route("/student-master/<class_name>/<int:student_id>")
+def student_master_detail(class_name, student_id):
+    if not is_admin():
+        abort(404)
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        "SELECT * FROM students_master WHERE class_name = %s AND student_id = %s",
+        (class_name, student_id),
+    )
+    student = cursor.fetchone()
+    cursor.close()
+    conn.close()
+
+    if student is None:
+        return f"Student {student_id} not found in {escape(class_name)}."
+
+    return render_template("student_master_detail.html", student=student, class_name=class_name)
+
+@app.route("/admin/student-master/<class_name>/<int:student_id>/edit", methods=["POST"])
+def admin_edit_master_student(class_name, student_id):
+    if not is_admin():
+        abort(404)
+
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            """UPDATE students_master SET sex=%s, age=%s, address=%s, Pstatus=%s,
+               failures=%s, activities=%s, health=%s, Mjob=%s, Fjob=%s, guardian=%s,
+               student_email=%s, advisor_email=%s
+               WHERE class_name = %s AND student_id = %s""",
+            (
+                request.form.get("sex"), int(request.form.get("age")),
+                request.form.get("address"), request.form.get("Pstatus"),
+                int(request.form.get("failures")), request.form.get("activities"),
+                int(request.form.get("health")), request.form.get("Mjob"),
+                request.form.get("Fjob"), request.form.get("guardian"),
+                request.form.get("student_email"), request.form.get("advisor_email"),
+                class_name, student_id,
+            ),
+        )
+        conn.commit()
+        cursor.close()
+        conn.close()
+    except Exception as e:
+        print(f"Admin master student edit error: {e}")
+        flash("There was a problem saving the changes.")
+        return redirect(url_for("student_master_detail", class_name=class_name, student_id=student_id))
+
+    flash("Student record updated.", "success")
+    return redirect(url_for("student_master_detail", class_name=class_name, student_id=student_id))
 
 def get_risk_explanation(student):
     """Generate a short, plain-language explanation for why this student's risk
@@ -2921,6 +4115,22 @@ def get_risk_explanation(student):
 
     return reasons
 
+def get_final_risk_explanation(student):
+    """Plain-language explanation for the FINAL-EXAM risk prediction, based on
+    the Stage 2 model's own top-weighted factors — these can differ from the
+    original model's, since it's trained on a different target and includes test2."""
+    if not FINAL_TOP_RISK_FACTORS:
+        return []
+    reasons = []
+    for factor in FINAL_TOP_RISK_FACTORS[:3]:
+        value = student.get(factor["feature"]) if hasattr(student, "get") else None
+        if value is None or (hasattr(pd, "isna") and pd.isna(value)):
+            continue
+        reasons.append(f"{factor['name']}: {value} — the model's most-weighted factor for final-exam risk is this one ({factor['importance']}% importance)." if factor is FINAL_TOP_RISK_FACTORS[0] else f"{factor['name']}: {value} ({factor['importance']}% importance to this prediction).")
+    if not reasons:
+        reasons.append("Final-exam risk is driven by a combination of smaller factors rather than one dominant cause.")
+    return reasons
+
 def get_class_risk_probabilities(class_id):
     """Fetch ONLY risk_probability for a class — much cheaper than get_class_dataframe()
     when only the probability distribution is needed, since it skips decoding full_data JSON."""
@@ -2933,6 +4143,13 @@ def get_class_risk_probabilities(class_id):
     return pd.DataFrame(rows)
 
 @app.route("/student/<class_name>/<int:student_id>/edit", methods=["POST"])
+
+# Concurrency note: this route uses last-write-wins. Each edit overwrites the
+# student's full_data JSON blob as one unit, so if two tabs/users edit the same
+# student at nearly the same time, whichever request's UPDATE runs last silently
+# wins and the other edit is lost. Accepted for this system's scale (a single
+# lecturer editing their own class, rarely concurrently) — flagged as a known
+# limitation rather than solved with locking/versioning.
 def edit_student(class_name, student_id):
     teacher_id = session["user_id"]
     classes_store = get_teacher_classes(teacher_id)
@@ -2948,7 +4165,7 @@ def edit_student(class_name, student_id):
     new_values = {}
     for field, rules in EDITABLE_STUDENT_FIELDS.items():
         raw = request.form.get(field)
-        if raw is None:
+        if raw is None or raw.strip() == "":
             continue
         if rules["type"] == "int":
             try:
@@ -2985,6 +4202,23 @@ def edit_student(class_name, student_id):
         old_tier = row["risk_tier"]
         student_dict = json.loads(row["full_data"])
         student_dict.update(new_values)
+
+        # If test2 was just submitted, record the actual outcome for predicted-vs-actual
+        # comparison. This does NOT touch risk_probability/risk_tier below — test2 is
+        # excluded from feature_cols on purpose, so the original prediction (made before
+        # test2 existed) stays intact; only the actual result is recorded alongside it.
+        if "test2" in new_values:
+            student_dict["actual_at_risk"] = int(new_values["test2"] < 10)
+
+        # Stage 2: once test2 exists (whether updated just now or already on file) and
+        # the final-exam model is available, compute a forward-looking prediction of
+        # final exam risk. No actual final exam score is needed for this — it's shown
+        # alongside the original early-risk prediction, not instead of it.
+        if final_model is not None and student_dict.get("test2") is not None:
+            X_row_final = pd.DataFrame([student_dict]).reindex(columns=final_feature_cols, fill_value=0)
+            final_probability = float(final_model.predict_proba(X_row_final)[0][1])
+            student_dict["final_risk_probability"] = final_probability
+            student_dict["final_risk_tier"] = tier_from_probability_final(final_probability)
 
         # Recompute risk using the updated values
         X_row = pd.DataFrame([student_dict]).reindex(columns=feature_cols, fill_value=0)
@@ -3045,14 +4279,13 @@ def settings_page():
         view = request.form.get("default_view", "overall")
         if view not in ("overall", "recent"):
             view = "overall"
-        reminders = 1 if request.form.get("email_reminders") == "enabled" else 0
         try:
             conn = get_db_connection()
             cursor = conn.cursor()
             cursor.execute(
                 """UPDATE users SET notify_at_risk = %s, notify_warnings = %s, notify_performance = %s,
-                   email_reminders_enabled = %s, default_view = %s WHERE id = %s""",
-                (notify_at_risk, notify_warnings, notify_performance, reminders, view, session["user_id"]),
+                   default_view = %s WHERE id = %s""",
+                (notify_at_risk, notify_warnings, notify_performance, view, session["user_id"]),
             )
             conn.commit()
             cursor.close()
@@ -3092,6 +4325,68 @@ def update_name():
     session["user_name"] = new_name
     log_event("name_updated", detail=f"Changed to: {new_name}")
     flash("Your name has been updated.", "success")
+    return redirect(url_for("settings_page"))
+
+@app.route("/settings/change-password", methods=["POST"])
+def change_password():
+    current_password = request.form.get("current_password", "")
+    new_password = request.form.get("new_password", "")
+    confirm_password = request.form.get("confirm_password", "")
+
+    if not current_password or not new_password or not confirm_password:
+        flash("Please fill in all password fields.")
+        return redirect(url_for("settings_page"))
+
+    if new_password != confirm_password:
+        flash("New passwords do not match.")
+        return redirect(url_for("settings_page"))
+
+    if len(new_password) > 128:
+        flash("Password must be 128 characters or fewer.")
+        return redirect(url_for("settings_page"))
+
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT id, name, email, password_hash FROM users WHERE id = %s",
+            (session["user_id"],),
+        )
+        user = cursor.fetchone()
+        cursor.close()
+        conn.close()
+    except Exception as e:
+        print(f"Change password lookup error: {e}")
+        flash("Something went wrong. Please try again.")
+        return redirect(url_for("settings_page"))
+
+    if user is None or not check_password_hash(user["password_hash"], current_password):
+        log_event("password_change_rejected", False, detail="incorrect current password")
+        flash("Your current password is incorrect.")
+        return redirect(url_for("settings_page"))
+
+    password_errors = validate_password_strength(new_password, name=user["name"], email=user["email"])
+    if password_errors:
+        flash(" ".join(password_errors))
+        return redirect(url_for("settings_page"))
+
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE users SET password_hash = %s, failed_attempts = 0, locked_until = NULL WHERE id = %s",
+            (generate_password_hash(new_password), user["id"]),
+        )
+        conn.commit()
+        cursor.close()
+        conn.close()
+    except Exception as e:
+        print(f"Change password error: {e}")
+        flash("Something went wrong. Please try again.")
+        return redirect(url_for("settings_page"))
+
+    log_event("password_changed", user_id=user["id"], email=user["email"])
+    flash("Your password has been changed successfully.", "success")
     return redirect(url_for("settings_page"))
 
 @app.route("/help")

@@ -79,8 +79,8 @@ def _seed_master_students(teacher_id, class_name, num_students=5, start_id=1):
 
 
 def _build_valid_excel_bytes(num_students=5, start_id=1, absences=2, quiz=15):
-    """Builds a minimal valid LECTURER upload file (5-column schema: student id,
-    absences, quiz, test1, test2) — demographic/background fields now come from
+    """Builds a minimal valid LECTURER upload file (student id, absences, quiz,
+    assignment, labtuto, test1, test2) — demographic/background fields come from
     students_master, not from the lecturer's file."""
     rows = []
     for i in range(num_students):
@@ -88,9 +88,59 @@ def _build_valid_excel_bytes(num_students=5, start_id=1, absences=2, quiz=15):
             "student id": start_id + i,
             "absences": absences,
             "quiz": quiz,
+            "assignment": 15,
+            "labtuto": 15,
             "test1": 14,
             "test2": 13,
         })
+    df = pd.DataFrame(rows)
+    buf = io.BytesIO()
+    df.to_excel(buf, index=False, engine="openpyxl")
+    buf.seek(0)
+    return buf
+
+
+def _build_valid_excel_bytes_no_test2(num_students=5, start_id=1, absences=2, quiz=15):
+    """Same as _build_valid_excel_bytes but omits test2 entirely — simulates the
+    common case where only Test 1 has been collected so far (test2 is optional
+    on upload)."""
+    rows = []
+    for i in range(num_students):
+        rows.append({
+            "student id": start_id + i,
+            "absences": absences,
+            "quiz": quiz,
+            "assignment": 15,
+            "labtuto": 15,
+            "test1": 14,
+        })
+    df = pd.DataFrame(rows)
+    buf = io.BytesIO()
+    df.to_excel(buf, index=False, engine="openpyxl")
+    buf.seek(0)
+    return buf
+
+
+def _build_mixed_test2_excel_bytes(start_id=1, with_test2=3, without_test2=2):
+    """Simulates the most realistic real-world upload pattern: a class where
+    SOME students already have a Test 2 score and others don't yet (marks
+    entered as they're graded, not all at once). Students without test2 get
+    no key at all for that row, so pandas/openpyxl write a blank cell —
+    exactly like a lecturer leaving that column empty for those rows."""
+    rows = []
+    sid = start_id
+    for _ in range(with_test2):
+        rows.append({
+            "student id": sid, "absences": 2, "quiz": 15,
+            "assignment": 15, "labtuto": 15, "test1": 14, "test2": 13,
+        })
+        sid += 1
+    for _ in range(without_test2):
+        rows.append({
+            "student id": sid, "absences": 2, "quiz": 15,
+            "assignment": 15, "labtuto": 15, "test1": 14,
+        })
+        sid += 1
     df = pd.DataFrame(rows)
     buf = io.BytesIO()
     df.to_excel(buf, index=False, engine="openpyxl")
@@ -215,6 +265,355 @@ def test_tier_from_probability_boundaries():
     assert tier_from_probability(1.0) == "High"
 
 
+# ---------- STAGE 2 / FINAL-EXAM RISK & STUDENT STATUS ----------
+
+def test_compute_student_status_awaiting_test2():
+    """No actual_at_risk recorded yet (Test 2 not submitted): High-risk
+    students are 'Awaiting Test 2', everyone else is 'On Track'."""
+    from app import compute_student_status
+
+    assert compute_student_status("High", None) == "Awaiting Test 2"
+    assert compute_student_status("Low", None) == "On Track"
+    assert compute_student_status("Medium", "") == "On Track"
+
+
+def test_compute_student_status_with_probability_delta():
+    """Once both probabilities exist, a drop/rise of at least 5 points decides
+    Improved/Worsened; anything smaller is unchanged — this is the exact logic
+    that replaced the old raw actual_at_risk-only comparison."""
+    from app import compute_student_status
+
+    # Dropped from 74% to 50% -> Improved
+    assert compute_student_status("High", 0, risk_probability=0.74, final_risk_probability=0.50) == "Improved"
+    # Rose from 74% to 80% -> Worsened, even though actual_at_risk says "not at risk"
+    # (test2 >= 10) -- this is the exact case (Student 5434) that exposed the old bug
+    assert compute_student_status("High", 0, risk_probability=0.74, final_risk_probability=0.80) == "Worsened"
+    # Barely moved (74% -> 77%, under the 5-point threshold) and still High -> Stayed At Risk
+    assert compute_student_status("High", 1, risk_probability=0.74, final_risk_probability=0.77) == "Stayed At Risk"
+    # Barely moved and not High to begin with -> On Track
+    assert compute_student_status("Low", 0, risk_probability=0.10, final_risk_probability=0.12) == "On Track"
+
+
+def test_compute_student_status_fallback_without_final_model():
+    """Without a final_risk_probability (Stage 2 model unavailable), falls back
+    to the raw actual_at_risk comparison."""
+    from app import compute_student_status
+
+    assert compute_student_status("High", 0) == "Improved"
+    assert compute_student_status("High", 1) == "Stayed At Risk"
+    assert compute_student_status("Low", 1) == "Worsened"
+    assert compute_student_status("Low", 0) == "On Track"
+
+
+def test_edit_student_test2_below_ten_marks_actual_at_risk(logged_in_client, test_user):
+    """Submitting a Test 2 score below 10 must record actual_at_risk=1 in full_data."""
+    _seed_master_students(test_user["id"], "Test2 Risk Test", num_students=3)
+    excel_bytes = _build_valid_excel_bytes(num_students=3)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Test2 Risk Test", "subject": "Mathematics",
+            "semester_month": "January", "semester_year": "2037",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+    logged_in_client.post(
+        "/student/Test2 Risk Test (January 2037)/1/edit",
+        data={"test2": "5"},
+    )
+
+    from app import get_db_connection
+    import json
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        """SELECT s.full_data FROM students s JOIN classes c ON s.class_id = c.id
+           WHERE c.class_name = %s AND s.student_number = 1""",
+        ("Test2 Risk Test",),
+    )
+    full_data = json.loads(cursor.fetchone()["full_data"])
+    cursor.close()
+    conn.close()
+
+    assert full_data["actual_at_risk"] == 1
+
+
+def test_edit_student_test2_at_or_above_ten_marks_not_at_risk(logged_in_client, test_user):
+    """Test 2 == 10 is NOT below 10, so actual_at_risk must be 0, not 1 — the
+    exact boundary that caused confusion earlier (test2=10 counts as 'cleared',
+    test2=9 does not)."""
+    _seed_master_students(test_user["id"], "Test2 Boundary Test", num_students=3)
+    excel_bytes = _build_valid_excel_bytes(num_students=3)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Test2 Boundary Test", "subject": "Mathematics",
+            "semester_month": "February", "semester_year": "2037",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+    logged_in_client.post(
+        "/student/Test2 Boundary Test (February 2037)/1/edit",
+        data={"test2": "10"},
+    )
+
+    from app import get_db_connection
+    import json
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        """SELECT s.full_data FROM students s JOIN classes c ON s.class_id = c.id
+           WHERE c.class_name = %s AND s.student_number = 1""",
+        ("Test2 Boundary Test",),
+    )
+    full_data = json.loads(cursor.fetchone()["full_data"])
+    cursor.close()
+    conn.close()
+
+    assert full_data["actual_at_risk"] == 0
+
+
+def test_bulk_upload_with_test2_computes_actual_at_risk_for_every_student(logged_in_client, test_user):
+    """A class upload/re-upload that already includes test2 must compute
+    actual_at_risk for every row, not just on single-student edits."""
+    _seed_master_students(test_user["id"], "Bulk Test2 Test", num_students=5)
+    excel_bytes = _build_valid_excel_bytes(num_students=5)  # test2=13 for everyone
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Bulk Test2 Test", "subject": "Mathematics",
+            "semester_month": "March", "semester_year": "2037",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    from app import get_db_connection
+    import json
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        """SELECT s.full_data FROM students s JOIN classes c ON s.class_id = c.id
+           WHERE c.class_name = %s""",
+        ("Bulk Test2 Test",),
+    )
+    rows = [json.loads(r["full_data"]) for r in cursor.fetchall()]
+    cursor.close()
+    conn.close()
+
+    assert len(rows) == 5
+    assert all(r.get("actual_at_risk") == 0 for r in rows)
+
+
+def test_bulk_upload_with_mixed_test2_only_sets_outcome_for_students_who_have_it(logged_in_client, test_user):
+    """The most realistic real-world upload pattern: a class where some
+    students already have Test 2 and others don't yet. actual_at_risk (and,
+    if the Stage 2 model is loaded, final_risk_probability) must be set ONLY
+    for the students who actually have a test2 value — the others must stay
+    untouched, not get a false 0/None written in."""
+    _seed_master_students(test_user["id"], "Mixed Test2 Test", num_students=5)
+    excel_bytes = _build_mixed_test2_excel_bytes(with_test2=3, without_test2=2)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Mixed Test2 Test", "subject": "Mathematics",
+            "semester_month": "September", "semester_year": "2037",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    from app import get_db_connection
+    import json
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        """SELECT s.student_number, s.full_data FROM students s JOIN classes c ON s.class_id = c.id
+           WHERE c.class_name = %s ORDER BY s.student_number""",
+        ("Mixed Test2 Test",),
+    )
+    rows = {r["student_number"]: json.loads(r["full_data"]) for r in cursor.fetchall()}
+    cursor.close()
+    conn.close()
+
+    assert len(rows) == 5
+    # Students 1-3 had test2 in the upload -> actual_at_risk must be set
+    for sid in (1, 2, 3):
+        assert "actual_at_risk" in rows[sid], f"student {sid} should have actual_at_risk set"
+    # Students 4-5 had no test2 -> actual_at_risk must NOT be set at all
+    for sid in (4, 5):
+        assert "actual_at_risk" not in rows[sid] or rows[sid]["actual_at_risk"] is None, \
+            f"student {sid} should NOT have an actual_at_risk outcome yet"
+
+
+def test_edit_student_with_test2_computes_final_risk_when_model_available(logged_in_client, test_user):
+    """When the Stage 2 final-exam model is loaded, submitting test2 via the
+    lecturer edit form must also compute final_risk_probability/final_risk_tier,
+    not just actual_at_risk."""
+    from app import final_model
+    if final_model is None:
+        pytest.skip("Stage 2 final-exam model not loaded in this environment")
+
+    _seed_master_students(test_user["id"], "Final Model Test", num_students=3)
+    excel_bytes = _build_valid_excel_bytes(num_students=3)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Final Model Test", "subject": "Mathematics",
+            "semester_month": "July", "semester_year": "2037",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+    logged_in_client.post(
+        "/student/Final Model Test (July 2037)/1/edit",
+        data={"test2": "8"},
+    )
+
+    from app import get_db_connection
+    import json
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        """SELECT s.full_data FROM students s JOIN classes c ON s.class_id = c.id
+           WHERE c.class_name = %s AND s.student_number = 1""",
+        ("Final Model Test",),
+    )
+    full_data = json.loads(cursor.fetchone()["full_data"])
+    cursor.close()
+    conn.close()
+
+    assert "final_risk_probability" in full_data
+    assert full_data["final_risk_tier"] in ("Low", "Medium", "High")
+
+
+def test_bulk_upload_with_test2_computes_final_risk_when_model_available(logged_in_client, test_user):
+    """A class upload/re-upload that already includes test2 must also compute
+    the Stage 2 final-exam prediction for every row, not just on single-student
+    edits -- this was previously missing and had to be added to the bulk path."""
+    from app import final_model
+    if final_model is None:
+        pytest.skip("Stage 2 final-exam model not loaded in this environment")
+
+    _seed_master_students(test_user["id"], "Bulk Final Model Test", num_students=4)
+    excel_bytes = _build_valid_excel_bytes(num_students=4)  # includes test2=13
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Bulk Final Model Test", "subject": "Mathematics",
+            "semester_month": "August", "semester_year": "2037",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    from app import get_db_connection
+    import json
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        """SELECT s.full_data FROM students s JOIN classes c ON s.class_id = c.id
+           WHERE c.class_name = %s""",
+        ("Bulk Final Model Test",),
+    )
+    rows = [json.loads(r["full_data"]) for r in cursor.fetchall()]
+    cursor.close()
+    conn.close()
+
+    assert len(rows) == 4
+    assert all("final_risk_probability" in r for r in rows)
+    assert all(r["final_risk_tier"] in ("Low", "Medium", "High") for r in rows)
+
+
+def test_get_class_students_summary_and_status_consistency(logged_in_client, test_user):
+    """Directly exercises the real data path shared by the Students page and the
+    dashboard: a High-risk student with no Test 2 yet must compute to 'Awaiting
+    Test 2', and a Low-risk student with no Test 2 must compute to 'On Track' —
+    using the exact functions the app itself calls."""
+    _seed_master_students(test_user["id"], "Status Consistency Test", num_students=2)
+    excel_bytes = _build_valid_excel_bytes_no_test2(num_students=2)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Status Consistency Test", "subject": "Mathematics",
+            "semester_month": "May", "semester_year": "2037",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    from app import get_db_connection, get_class_students_summary, compute_student_status
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute("SELECT id FROM classes WHERE class_name = %s", ("Status Consistency Test",))
+    class_id = cursor.fetchone()["id"]
+    cursor.execute("UPDATE students SET risk_tier = 'High' WHERE class_id = %s AND student_number = 1", (class_id,))
+    cursor.execute("UPDATE students SET risk_tier = 'Low' WHERE class_id = %s AND student_number = 2", (class_id,))
+    conn.commit()
+    cursor.close()
+    conn.close()
+
+    rows = {r["student_id"]: r for r in get_class_students_summary(class_id)}
+    status_1 = compute_student_status(
+        rows[1]["risk_tier"], rows[1].get("actual_at_risk"),
+        rows[1].get("risk_probability"), rows[1].get("final_risk_probability"),
+    )
+    status_2 = compute_student_status(
+        rows[2]["risk_tier"], rows[2].get("actual_at_risk"),
+        rows[2].get("risk_probability"), rows[2].get("final_risk_probability"),
+    )
+
+    assert status_1 == "Awaiting Test 2"
+    assert status_2 == "On Track"
+
+
+def test_intervention_outcomes_matches_compute_student_status(logged_in_client, test_user):
+    """get_intervention_outcomes (the dashboard's Intervention Outcomes strip)
+    must classify every student exactly the same way compute_student_status does
+    (the Students page Status column) -- this is the exact mismatch that caused
+    the dashboard count and the Students page filtered count to disagree before."""
+    _seed_master_students(test_user["id"], "Outcomes Consistency Test", num_students=3)
+    excel_bytes = _build_valid_excel_bytes(num_students=3)  # test2=13 for everyone
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Outcomes Consistency Test", "subject": "Mathematics",
+            "semester_month": "June", "semester_year": "2037",
+            "consent": "on", "csv_file": (excel_bytes, "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    from app import get_db_connection, get_class_students_summary, get_intervention_outcomes, compute_student_status
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute("SELECT id FROM classes WHERE class_name = %s", ("Outcomes Consistency Test",))
+    class_id = cursor.fetchone()["id"]
+    # Force a mix of tiers so all buckets are reachable
+    cursor.execute("UPDATE students SET risk_tier = 'High' WHERE class_id = %s AND student_number = 1", (class_id,))
+    cursor.execute("UPDATE students SET risk_tier = 'Low' WHERE class_id = %s AND student_number = 2", (class_id,))
+    conn.commit()
+    cursor.close()
+    conn.close()
+
+    rows = get_class_students_summary(class_id)
+    expected_counts = {"Improved": 0, "Stayed At Risk": 0, "Worsened": 0, "Awaiting Test 2": 0}
+    for r in rows:
+        status = compute_student_status(
+            r["risk_tier"], r.get("actual_at_risk"), r.get("risk_probability"), r.get("final_risk_probability"),
+        )
+        if status in expected_counts:
+            expected_counts[status] += 1
+
+    outcomes = get_intervention_outcomes(class_id)
+    assert outcomes["improved"] == expected_counts["Improved"]
+    assert outcomes["stayed_at_risk"] == expected_counts["Stayed At Risk"]
+    assert outcomes["worsened"] == expected_counts["Worsened"]
+    assert outcomes["pending"] == expected_counts["Awaiting Test 2"]
+
+
 # ---------- DASHBOARD FILTER COMBINATIONS ----------
 
 def test_dashboard_with_subject_and_year_no_match_shows_message(logged_in_client):
@@ -255,7 +654,7 @@ def test_dashboard_specific_class_after_upload_shows_demographic_breakdown(logge
         follow_redirects=True,
     )
     assert response.status_code == 200
-    assert b"By gender" in response.data
+    assert b"Risk Distribution by Gender" in response.data
 
 
 def test_dashboard_subject_filter_matches_uploaded_class(logged_in_client, test_user):
@@ -335,7 +734,7 @@ def test_edit_student_record_recalculates_risk(logged_in_client, test_user):
 
     response = logged_in_client.post(
         "/student/Edit Test Class (June 2026)/1/edit",
-        data={"absences": "50", "failures": "3", "quiz": "2", "activities": "no", "health": "3"},
+        data={"absences": "50", "quiz": "2", "labtuto": "3", "assignment": "4", "test1": "5"},
         follow_redirects=True,
     )
     assert response.status_code == 200
@@ -462,10 +861,11 @@ def test_edited_student_data_reflects_in_csv_export(logged_in_client, test_user)
     cursor.close()
     conn.close()
 
-    # Push student 1's absences/failures high enough to likely land in a different tier
+    # Push student 1's absences/quiz high enough to likely land in a different tier
+    # (failures/activities/health are Admin-owned fields now, not editable here)
     logged_in_client.post(
         "/student/Edit Export Test (November 2026)/1/edit",
-        data={"absences": "60", "failures": "4", "quiz": "1", "activities": "no", "health": "2"},
+        data={"absences": "60", "quiz": "1"},
     )
 
     response = logged_in_client.get(f"/dashboard/export-csv/{class_id}")
@@ -490,6 +890,8 @@ def test_upload_error_shows_specific_invalid_row_numbers(logged_in_client):
             "student id": i + 1,
             "absences": 2,
             "quiz": 15 if i != 2 else "not-a-number",
+            "assignment": 15,
+            "labtuto": 15,
             "test1": 14,
             "test2": 13,
         })
@@ -1161,3 +1563,85 @@ def test_admin_edit_rejects_blank_text_field(logged_in_client, admin_user, clien
     cursor.close()
     conn.close()
     assert row["Mjob"] == "other"  # unchanged from seeded default
+
+# ---------- ADMIN: DELETE MASTER CLASS ----------
+
+def _count_master_rows(class_name):
+    from app import get_db_connection
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT COUNT(*) FROM students_master WHERE class_name = %s", (class_name,))
+    count = cursor.fetchone()[0]
+    cursor.close()
+    conn.close()
+    return count
+
+
+def _login_admin(client, admin_user):
+    client.post(
+        "/login",
+        data={"email": admin_user["email"], "password": admin_user["password"], "remember_me": "on"},
+        follow_redirects=True,
+    )
+
+
+def test_delete_master_class_rejects_lecturer(logged_in_client, test_user):
+    """Only Admin may delete master data — a lecturer must get a 404 and nothing is removed."""
+    _seed_master_students(test_user["id"], "Delete Guard Test", num_students=3)
+    response = logged_in_client.post("/admin/delete-master-class", data={"class_name": "Delete Guard Test", "confirm": "1"})
+    assert response.status_code == 404
+    assert _count_master_rows("Delete Guard Test") == 3
+
+
+def test_delete_master_class_without_submitted_marks_deletes_immediately(client, admin_user, test_user):
+    """A class nobody has uploaded marks for has nothing to orphan, so one click deletes it."""
+    _seed_master_students(test_user["id"], "Unused Class", num_students=4)
+    _login_admin(client, admin_user)
+    response = client.post(
+        "/admin/delete-master-class",
+        data={"class_name": "Unused Class", "confirm": "0"},
+        follow_redirects=True,
+    )
+    assert b"removed from the master database" in response.data
+    assert _count_master_rows("Unused Class") == 0
+
+
+def test_delete_master_class_with_submitted_marks_requires_second_confirmation(logged_in_client, admin_user, client, test_user):
+    """If lecturers already submitted marks for the class, the first POST must only warn
+    and re-arm the button (confirm=1); the second, confirmed POST then deletes."""
+    _seed_master_students(test_user["id"], "Orphan Guard Test", num_students=3)
+    logged_in_client.post(
+        "/upload",
+        data={
+            "class_name": "Orphan Guard Test", "subject": "Mathematics",
+            "semester_month": "January", "semester_year": "2037",
+            "consent": "on", "csv_file": (_build_valid_excel_bytes(num_students=3), "students.xlsx"),
+        },
+        content_type="multipart/form-data",
+    )
+    _login_admin(client, admin_user)
+
+    response = client.post(
+        "/admin/delete-master-class",
+        data={"class_name": "Orphan Guard Test", "confirm": "0"},
+        follow_redirects=True,
+    )
+    assert b"already-submitted" in response.data
+    assert _count_master_rows("Orphan Guard Test") == 3
+
+    response = client.post(
+        "/admin/delete-master-class",
+        data={"class_name": "Orphan Guard Test", "confirm": "1"},
+        follow_redirects=True,
+    )
+    assert b"removed from the master database" in response.data
+    assert _count_master_rows("Orphan Guard Test") == 0
+
+
+def test_admin_students_page_has_no_delete_class_button(logged_in_client, admin_user, client, test_user):
+    """Deleting master data is backend-only — no Admin page may expose a button for it."""
+    _seed_master_students(test_user["id"], "No Button Test", num_students=2)
+    _login_admin(client, admin_user)
+    html = client.get("/students?class=No Button Test").data
+    assert b"delete-master-class" not in html
+    assert b"Delete Class Data" not in html

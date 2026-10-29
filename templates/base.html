@@ -29,6 +29,8 @@
             --amber-tint: #fbf1e0;
             --red: #b8402f;
             --red-tint: #fbeae7;
+            --green: #1e8449;
+            --green-tint: #eafaf1;
             --serif: 'Source Serif 4', Georgia, serif;
             --sans: 'Inter', Arial, sans-serif;
         }
@@ -103,7 +105,7 @@ a.link-arrow:hover, button.link-arrow:hover { transform: translateY(-2px); }
         button:hover, .btn:hover { background: #33302a; text-decoration: underline; }
         .link-hover-underline:hover { text-decoration: underline !important; }
 
-html[data-theme="dark"] { --bg:#17150f; --card:#201d17; --ink:#f2efe8; --ink-muted:#a39d8d; --line:#38342a; --blue-tint:#1c2a44; --amber:#d9a73f; --amber-tint:#3a2c14; --red-tint:#3a1e18; }
+html[data-theme="dark"] { --bg:#17150f; --card:#201d17; --ink:#f2efe8; --ink-muted:#a39d8d; --line:#38342a; --blue-tint:#1c2a44; --amber:#d9a73f; --amber-tint:#3a2c14; --red-tint:#3a1e18; --green:#4ade80; --green-tint:#14321f; }
         html[data-theme="dark"] body { color-scheme: dark; }
         html[data-theme="dark"] .theme-icon { filter: invert(1) brightness(1.8); }
     </style>
@@ -135,7 +137,7 @@ html[data-theme="dark"] { --bg:#17150f; --card:#201d17; --ink:#f2efe8; --ink-mut
         <div class="topnav-left">
             <a href="/" class="brand">EduHelp</a>
 <div class="topnav-links">
-    <a href="/" class="{{ 'active' if request.endpoint == 'home' }}">Overview</a>
+    <a href="/" class="{{ 'active' if request.endpoint == 'home' }}">Homepage</a>
     <a href="/dashboard" class="{{ 'active' if request.endpoint == 'dashboard_page' }}">Dashboard</a>
     <a href="/students" class="{{ 'active' if request.endpoint == 'students_page' }}">Students</a>
     <a href="/import" class="{{ 'active' if request.endpoint == 'import_page' }}">Import</a>

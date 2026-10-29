@@ -27,19 +27,44 @@
 <div class="faq-list">
     <div class="faq-item">
         <button class="faq-question" onclick="toggleFaq(this)">
-            How do I upload student data?
+            Who registers students, and who uploads marks?
             <span class="faq-icon">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             </span>
         </button>
         <div class="faq-answer">
-            <p>Go to "Import Student Data" in the sidebar, download the template, fill it in, then enter your class name and semester, confirm the consent checkbox, upload the Excel (.xlsx) file and click "Upload &amp; Analyze."</p>
+            <p>The <strong>admin</strong> registers every student first &mdash; their class, demographic and contact details &mdash; from "Register Students" in the sidebar. Once a student is registered, a <strong>lecturer</strong> can then upload that class's marks from "Import Student Data"; this is what triggers the risk prediction. A student who's registered but has no marks uploaded yet shows up as "Pending."</p>
         </div>
     </div>
 
     <div class="faq-item">
         <button class="faq-question" onclick="toggleFaq(this)">
-            What happens after I upload the file?
+            How do I register students? (Admin)
+            <span class="faq-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+        </button>
+        <div class="faq-answer">
+            <p>Go to "Register Students" in the sidebar, download the template, fill in each student's class name, demographic and contact details, then upload the Excel (.xlsx) file. This makes them visible straight away in the admin's Dashboard and All Students page &mdash; no risk prediction yet, since that only happens once a lecturer uploads marks for their class.</p>
+        </div>
+    </div>
+
+    <div class="faq-item">
+        <button class="faq-question" onclick="toggleFaq(this)">
+            How do I upload student marks? (Lecturer)
+            <span class="faq-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+        </button>
+        <div class="faq-answer">
+            <p>Go to "Import Student Data" in the sidebar, download the template, fill it in, then enter your class name and semester, confirm the consent checkbox, upload the Excel (.xlsx) file and click "Upload &amp; Analyze." Each student must already be registered by the admin first, or their row will be skipped.</p>
+        </div>
+    </div>
+
+    {% if not is_admin %}
+    <div class="faq-item">
+        <button class="faq-question" onclick="toggleFaq(this)">
+            What happens after I upload marks?
             <span class="faq-icon">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             </span>
@@ -48,7 +73,9 @@
             <p>EduHelp validates, cleans and preprocesses the data, then predicts a risk probability for every student using a trained machine learning model.</p>
         </div>
     </div>
+    {% endif %}
 
+    {% if not is_admin %}
     <div class="faq-item">
         <button class="faq-question" onclick="toggleFaq(this)">
             How does EduHelp identify at-risk students?
@@ -57,19 +84,19 @@
             </span>
         </button>
         <div class="faq-answer">
-            <p>A trained Random Forest model analyses each student's background and behavioural information, along with their Quiz score, to produce a risk probability. Test 1 and Test 2 scores are deliberately left out of the prediction, so the system can give an early warning before those results exist.</p>
+            <p>A trained Random Forest model analyses each student's background and behavioural information, along with their Quiz, Lab/Tuto, Assignment and Test 1 scores, to produce a risk probability. Test 2 is deliberately left out of the prediction, so the system can give an early warning before that result exists.</p>
         </div>
     </div>
 
     <div class="faq-item">
         <button class="faq-question" onclick="toggleFaq(this)">
-            What's the difference between Quiz, Test 1 and Test 2?
+            What's the difference between Quiz, Lab/Tuto, Assignment, Test 1 and Test 2?
             <span class="faq-icon">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             </span>
         </button>
         <div class="faq-answer">
-            <p>Quiz is the earliest assessment and is used by the model to help predict risk. Test 1 and Test 2 come later in the semester and are used only to determine whether a student is genuinely at-risk (Test 2 below 10), never as inputs to the prediction itself.</p>
+            <p>Quiz, Lab/Tuto, Assignment and Test 1 happen earlier in the semester and are used by the model to help predict risk. Test 2 comes later and is optional &mdash; it's used only to show whether a student turned out to be genuinely at-risk (Test 2 below 10) and to compare against the prediction, never as an input to the model itself.</p>
         </div>
     </div>
 
@@ -87,16 +114,44 @@
 
     <div class="faq-item">
         <button class="faq-question" onclick="toggleFaq(this)">
+            What is the "Test 2 Outcome" shown on a student's profile?
+            <span class="faq-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+        </button>
+        <div class="faq-answer">
+            <p>Once a student's Test 2 score is available, their profile compares it against the model's earlier prediction &mdash; showing whether the student is <strong>Improving</strong> (predicted at risk, but no longer), <strong>Declined</strong> (predicted safe, but now at risk), or that the prediction matched. This is for display only and never feeds back into the model.</p>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if not is_admin %}
+    <div class="faq-item">
+        <button class="faq-question" onclick="toggleFaq(this)">
+            How do I add or update Test 2 scores?
+            <span class="faq-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+        </button>
+        <div class="faq-answer">
+            <p>Two ways: update one student at a time from their profile page, or update the whole class at once &mdash; from that class's dashboard, open <strong>Options &rarr; Update Test 2</strong>, then upload the same class file again with the Test 2 column filled in. This replaces the class's data, so make sure every other column still matches &mdash; it won't change the risk prediction, since Test 2 is never used as a model input.</p>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="faq-item">
+        <button class="faq-question" onclick="toggleFaq(this)">
             How do the Dashboard filters work?
             <span class="faq-icon">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             </span>
         </button>
         <div class="faq-answer">
-            <p>Use <strong>Overall</strong> to see every class and semester combined, <strong>Year</strong> or <strong>Semester</strong> to narrow it down, or <strong>Class</strong> to jump straight to one class's own dashboard, including its risk trend, student spread and gender breakdown.</p>
+            <p>Use <strong>Overall</strong> to see every class combined, or <strong>Class</strong> to jump straight to one class's own dashboard, including its gender and age breakdown. {% if not is_admin %}Lecturers also get <strong>Year</strong> and <strong>Semester</strong> filters, plus risk trend and student spread for each class.{% endif %}</p>
         </div>
     </div>
 
+    {% if not is_admin %}
     <div class="faq-item">
         <button class="faq-question" onclick="toggleFaq(this)">
             What does "Notify the student's academic advisor" do?
@@ -108,6 +163,7 @@
             <p>When a class's High-risk count rises, the Overview briefing offers to email each High-risk student's advisor using the advisor email from your uploaded file. You'll always be asked to confirm before anything is sent.</p>
         </div>
     </div>
+    {% endif %}
 
     <div class="faq-item">
         <button class="faq-question" onclick="toggleFaq(this)">
@@ -120,6 +176,20 @@
             <p>Yes. Each class you upload appears in the Overview's Classes list, grouped by semester, and in the Dashboard's Class filter. Upload the same class again under a new semester to see its risk trend over time.</p>
         </div>
     </div>
+
+    {% if not is_admin %}
+    <div class="faq-item">
+        <button class="faq-question" onclick="toggleFaq(this)">
+            Can I export a class's report?
+            <span class="faq-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+        </button>
+        <div class="faq-answer">
+            <p>Yes. From a class's dashboard, use Export to download the full class list as a PDF report or an Excel (.xlsx) file, sorted by risk. You can also export a single student's profile as a PDF from their own page.</p>
+        </div>
+    </div>
+    {% endif %}
 
     <div class="faq-item">
         <button class="faq-question" onclick="toggleFaq(this)">
@@ -141,7 +211,11 @@
             </span>
         </button>
         <div class="faq-answer">
-            <p>Only Excel (.xlsx) files are accepted. Every required column must be present and filled in, including Student ID, Student Email, Advisor Email, and the Quiz/Test 1/Test 2 scores, with valid values such as sex as F or M and yes/no columns as yes or no. EduHelp shows a message saying what needs fixing.</p>
+            {% if is_admin %}
+            <p>Only Excel (.xlsx) files are accepted. Every required column must be present and filled in, including Student ID, Class Name, Student Email and Advisor Email, with valid values such as sex as F or M. EduHelp shows a message saying what needs fixing.</p>
+            {% else %}
+            <p>Only Excel (.xlsx) files are accepted. Every required column must be present and filled in, including Student ID and the Quiz/Lab-Tuto/Assignment/Test 1 scores, with valid values such as yes/no columns as yes or no. Test 2 is the only score that can be left blank and added later. Each Student ID must already be registered by the admin, or that row is skipped. EduHelp shows a message saying what needs fixing.</p>
+            {% endif %}
         </div>
     </div>
 </div>

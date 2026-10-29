@@ -1,155 +1,117 @@
 {% extends "base.html" %}
+
 {% block title %}Overview - EduHelp{% endblock %}
 {% block content %}
+<script src="https://cdn.jsdelivr.net/npm/lottie-web@latest/build/player/lottie.min.js"></script>
 <style>
-    .stat-strip { display: flex; flex-wrap: wrap; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 20px 0 0; }
-    .stat-block { flex: 1; min-width: 160px; padding: 14px 28px; border-left: 1px solid var(--line); text-decoration: none; color: inherit; display: block; }
-    .stat-block:first-child { border-left: none; }
-    .stat-clickable { transition: transform 0.15s ease, box-shadow 0.15s ease; cursor: pointer; }
-    .stat-clickable:hover { transform: translateY(-3px); box-shadow: 0 6px 16px rgba(0,0,0,0.08); position: relative; z-index: 1; }
-    .stat-label { font-size: 12px; color: var(--ink-muted); margin-bottom: 8px; }
-    .stat-num { font-family: var(--serif); font-size: 34px; font-weight: 600; }
-    .stat-sub { font-size: 11px; color: var(--ink-muted); margin-top: 4px; }
+    .overview-wrap {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 40px;
+        min-height: 56vh;
+        padding: 40px 10px;
+        flex-wrap: wrap;
+    }
+    .overview-hero {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        max-width: 560px;
+        flex: 1 1 400px;
+    }
+    .overview-meta {
+        font-size: 11px;
+        color: var(--ink-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        margin-bottom: 22px;
+    }
+    .overview-heading {
+        font-family: var(--serif);
+        font-size: 64px;
+        line-height: 1.05;
+        font-weight: 700;
+        margin: 0;
+        letter-spacing: -0.015em;
+        color: var(--ink);
+    }
+    .overview-sub {
+        font-size: 18px;
+        font-weight: 400;
+        color: var(--ink-muted);
+        margin: 22px 0 0;
+    }
+    .overview-cta-btn {
+        display: inline-block;
+        align-self: flex-start;
+        margin-top: 36px;
+        padding: 15px 34px;
+        background: var(--ink);
+        color: var(--card);
+        border-radius: 999px;
+        font-family: var(--sans);
+        font-size: 14px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        text-decoration: none;
+        box-shadow: 0 4px 14px rgba(0,0,0,0.1);
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .overview-cta-btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 10px 22px rgba(0,0,0,0.16);
+    }
 
-    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 50px; }
-    @media (max-width: 800px) { .two-col { grid-template-columns: 1fr; } }
+    .overview-visual {
+        position: relative;
+        width: 420px;
+        height: 420px;
+        flex-shrink: 0;
+    }
+    .overview-dot {
+        position: absolute;
+        border-radius: 50%;
+        animation: overview-float 6s ease-in-out infinite;
+    }
+    @keyframes overview-float {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-18px); }
+    }
 
-    .briefing-item { display: flex; gap: 16px; padding: 18px 0; border-bottom: 1px solid var(--line); }
-    .briefing-item:last-child { border-bottom: none; }
-    .briefing-num { font-family: var(--serif); font-size: 15px; color: var(--ink-muted); width: 18px; flex-shrink: 0; }
-    .briefing-meta { font-size: 11px; color: var(--ink-muted); margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
-    .briefing-title { font-family: var(--serif); font-weight: 600; font-size: 16px; margin: 0 0 4px; }
-    .briefing-desc { font-size: 13px; color: var(--ink-muted); margin: 0 0 8px; line-height: 1.5; }
-
-    .classes-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    .classes-table th { text-align: left; font-size: 11px; color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.03em; padding: 8px 10px; border-bottom: 1px solid var(--line); }
-    .classes-table td { padding: 10px; border-bottom: 1px solid var(--line); }
-    .classes-table tr.sem-row td { color: var(--ink-muted); font-size: 12px; }
-    .sem-link { color: var(--blue); text-decoration: none; }
-    .sem-link:hover { text-decoration: underline; }
-    .expand-btn { display: inline-block; transition: transform 0.15s ease; }
-    .expand-btn.open { transform: rotate(90deg); }
+    @media (max-width: 760px) {
+        .overview-visual { display: none; }
+    }
 </style>
 
-{% set combined = medium_count + high_count %}
-{% set combined_pct = ((combined / total_students * 100) | round(1)) if total_students else 0 %}
+<div class="overview-wrap">
+    <div class="overview-hero">
+        <div class="overview-meta">
+            {{ current_month_year }} &middot; Admin overview for {{ session.get('user_name', 'you') }}
+        </div>
 
-<div style="font-size:11px; color:var(--ink-muted); text-transform:uppercase; letter-spacing:0.05em; margin-bottom:14px;">
-    {{ current_month_year }} &middot; Admin overview for {{ session.get('user_name', 'you') }}
-</div>
-
-<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap;">
-<h1 style="font-family:var(--serif); font-size:28px; line-height:1.3; font-weight:400; margin:0; flex:1; min-width:280px;">
-    <em>{{ combined }}</em> students across the school could use a closer look this semester &mdash;<br>
-    <span style="color:var(--ink-muted);">keep an eye on how that number moves.</span>
-</h1>
-</div>
-
-<div class="stat-strip">
-    <a href="/students" class="stat-block stat-clickable">
-        <div class="stat-label">Total students</div>
-        <div class="stat-num">{{ total_students }}</div>
-        <div class="stat-sub">Across {{ unique_class_names|length }} class{{ 'es' if unique_class_names|length != 1 else '' }}</div>
-    </a>
-    <a href="/students?tier=medium-high" class="stat-block stat-clickable">
-        <div class="stat-label">Medium or High risk</div>
-        <div class="stat-num">{{ combined }}</div>
-        <div class="stat-sub">{{ combined_pct }}% of students</div>
-    </a>
-    {% set high_pct = ((high_count / total_students * 100) | round(1)) if total_students else 0 %}
-    <a href="/students?tier=High" class="stat-block stat-clickable" style="background:var(--red-tint);">
-        <div class="stat-label" style="color:var(--red);">High risk only</div>
-        <div class="stat-num" style="color:var(--red);">{{ high_count }}</div>
-        <div class="stat-sub" style="color:var(--red);">{{ high_pct }}% of students need the closest attention</div>
-    </a>
-</div>
-
-<div class="section">
-    <div>
-        <div class="section-num">01</div>
-        <div class="section-title">Classes</div>
-        <div class="section-sub">Click a semester, then a class, to go to its dashboard.</div>
-        <table class="classes-table">
-            <thead><tr><th></th><th>Semester</th><th>Classes</th></tr></thead>
-            <tbody>
-            {% for sem_group in classes_by_semester %}
-                <tr onclick="toggleClassGroup('sem-{{ loop.index0 }}', this)" style="cursor:pointer;">
-                    <td><span class="expand-btn" id="arrow-{{ loop.index0 }}">&rsaquo;</span></td>
-                    <td style="font-weight:600;">{{ sem_group.semester }}</td>
-                    <td>{{ sem_group.classes|length }} class{{ 'es' if sem_group.classes|length != 1 else '' }}</td>
-                </tr>
-                {% set outer_idx = loop.index0 %}
-                {% for cls in sem_group.classes %}
-<tr class="sem-row" data-group="sem-{{ outer_idx }}" style="display:none; cursor:pointer;" onclick="location.href='/dashboard?class={{ cls.class_key | urlencode }}&teacher_id={{ cls.teacher_id or 0 }}'">
-    <td></td>
-    <td><a href="/dashboard?class={{ cls.class_key | urlencode }}&teacher_id={{ cls.teacher_id or 0 }}" class="sem-link">{{ cls.class_name }} &rarr;</a></td>
-                    <td>{{ cls.total_students }} students &middot; {{ cls.high_count }} High &middot; {{ cls.at_risk_percentage }}%{% if cls.teacher_name %} &middot; {{ cls.teacher_name }}{% endif %}</td>
-                </tr>
-                {% endfor %}
-            {% else %}
-                <tr><td colspan="3" style="color:var(--ink-muted);">No classes submitted yet.</td></tr>
-            {% endfor %}
-            </tbody>
-        </table>
+        <h1 class="overview-heading">{{ total_students }} Students</h1>
+        <p class="overview-sub">registered across all classes &mdash; head to the Dashboard for the full breakdown.</p>
+        
+        <div style="display:flex; gap:12px; margin-top:36px; flex-wrap:nowrap;">
+            <a href="/import" class="overview-cta-btn" style="margin-top:0; background:var(--card); color:var(--ink); border:1px solid var(--line); box-shadow:none; white-space:nowrap;">Register Students</a>
+            <a href="/students" class="overview-cta-btn" style="margin-top:0; background:var(--card); color:var(--ink); border:1px solid var(--line); box-shadow:none; white-space:nowrap;">View All Students</a>
+            <a href="/dashboard" class="overview-cta-btn" style="margin-top:0; white-space:nowrap;">Go to Dashboard &rarr;</a>
+        </div>
     </div>
-</div>
+    <div class="overview-visual">
+        <div id="overview-lottie" style="width:420px; height:420px;"></div>
+    </div>
 
-{% if pending_classes %}
-<div class="section" style="margin-top:40px;">
-    <div class="section-num">02</div>
-    <div class="section-title">Pending Submissions</div>
-    <div class="section-sub">Classes registered in the master database with no marks submitted by a lecturer yet.</div>
-    <table class="classes-table">
-        <thead><tr><th>Class</th><th>Students Registered</th><th>Status</th></tr></thead>
-        <tbody>
-            {% for pc in pending_classes %}
-            <tr>
-                <td style="font-weight:600;">{{ pc.class_name }}</td>
-                <td>{{ pc.student_count }} students</td>
-                <td><span style="color:var(--amber); font-style:italic;">⏳ Marks not yet submitted</span></td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-</div>
-{% endif %}
-
-<script>
-    function toggleClassGroup(groupId, headerRow) {
-        var arrow = headerRow.querySelector(".expand-btn");
-        var opening = arrow.classList.toggle("open");
-        document.querySelectorAll('[data-group="' + groupId + '"]').forEach(function (row) {
-            row.style.display = opening ? "table-row" : "none";
+    <script>
+        lottie.loadAnimation({
+            container: document.getElementById('overview-lottie'),
+            renderer: 'svg',
+            loop: true,
+            autoplay: true,
+            path: "{{ url_for('static', filename='animation/admin_crm.json') }}"
         });
-    }
-</script>
-
-<div id="notifyConfirmModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); align-items:center; justify-content:center; z-index:150;">
-    <div style="background:var(--card); border-radius:14px; padding:28px; max-width:400px; text-align:center;">
-        <h3 style="margin-top:0; font-family:var(--serif);">Notify Academic Advisors?</h3>
-        <p id="notifyConfirmText" style="color:var(--ink-muted); font-size:14px; margin-bottom:22px;"></p>
-        <form id="notifyConfirmForm" method="POST" action="">
-            <div style="display:flex; gap:10px; justify-content:center;">
-                <button type="submit" style="background:var(--ink); color:var(--card);">Yes, Notify</button>
-                <button type="button" onclick="document.getElementById('notifyConfirmModal').style.display='none'" style="background:none; color:var(--ink); border:1px solid var(--line);">Cancel</button>
-            </div>
-        </form>
-    </div>
+    </script>
 </div>
 
-<script>
-    function showNotifyConfirm(classId, className) {
-        document.getElementById("notifyConfirmText").textContent =
-            "This will email the academic advisor of each High-risk student in \"" + className + "\". Are you sure?";
-        document.getElementById("notifyConfirmForm").action = "/notify-advisors/" + classId;
-        document.getElementById("notifyConfirmModal").style.display = "flex";
-    }
-
-    function showNotifyAttendanceConfirm(classId, className) {
-        document.getElementById("notifyConfirmText").textContent =
-            "This will email the academic advisor of each student in \"" + className + "\" with 8-10 absences this semester. Are you sure?";
-        document.getElementById("notifyConfirmForm").action = "/notify-advisors-attendance/" + classId;
-        document.getElementById("notifyConfirmModal").style.display = "flex";
-    }
-</script>
 {% endblock %}
