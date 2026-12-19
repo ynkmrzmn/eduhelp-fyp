@@ -62,12 +62,19 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--low); outline-o
 section { padding-block: 64px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 28px; }
 .num { font-variant-numeric: tabular-nums; }
 
-/* top bar */
-.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 20px; flex-wrap: wrap; }
+/* top bar: stays at the top while scrolling */
+html { scroll-behavior: smooth; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 21; background: var(--paper); }
+.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--paper);
+       display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; padding-block: 14px; flex-wrap: wrap;
+       border-bottom: 1px solid transparent; transition: border-color .2s; }
+.top.scrolled { border-bottom-color: var(--line); }
+section, .hero { scroll-margin-top: 76px; }
 .brand { font-family: var(--serif); font-style: italic; font-weight: 600; font-size: 1.35rem; color: var(--ink); text-decoration: none; }
 .top nav { display: flex; gap: 20px; flex-wrap: wrap; font-size: 14px; }
-.top nav a { color: var(--muted); text-decoration: none; }
+.top nav a { color: var(--muted); text-decoration: none; padding-block: 4px; border-bottom: 2px solid transparent; }
 .top nav a:hover { color: var(--ink); }
+.top nav a[aria-current="true"] { color: var(--ink); border-bottom-color: var(--high); }
 
 /* hero */
 .hero { padding-block: 40px 56px; display: grid; gap: 36px; }
@@ -158,7 +165,11 @@ footer { border-top: 1px solid var(--line); padding-block: 32px 48px; display: f
   .stages, .shots, .features { grid-template-columns: 1fr; }
   .bar-row { grid-template-columns: 1fr 60px; }
   .bar-row .bar { grid-column: 1 / -1; grid-row: 2; }
-  .top nav { display: none; }
+  .top { padding-block: 10px; }
+  .top nav { width: 100%; flex-wrap: nowrap; overflow-x: auto; gap: 18px; scrollbar-width: none; }
+  .top nav::-webkit-scrollbar { display: none; }
+  .top nav a { white-space: nowrap; }
+  section, .hero { scroll-margin-top: 96px; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
 </style>
@@ -321,5 +332,24 @@ footer { border-top: 1px solid var(--line); padding-block: 32px 48px; display: f
 </footer>
 
 </div>
+<script>
+// Sticky header: show its bottom border once the page scrolls, and underline the section in view.
+(function () {
+  var top = document.querySelector('.top');
+  var links = Array.prototype.slice.call(document.querySelectorAll('.top nav a[href^="#"]'));
+  function onScroll() { top.classList.toggle('scrolled', window.scrollY > 4); }
+  window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
+  if (!('IntersectionObserver' in window)) return;
+  var current = null;
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) { if (e.isIntersecting) current = e.target.id; });
+    links.forEach(function (a) {
+      if (a.getAttribute('href') === '#' + current) a.setAttribute('aria-current', 'true');
+      else a.removeAttribute('aria-current');
+    });
+  }, { rootMargin: '-45% 0px -50% 0px' });
+  links.forEach(function (a) { var s = document.querySelector(a.getAttribute('href')); if (s) io.observe(s); });
+})();
+</script>
 </body>
 </html>
