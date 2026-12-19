@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EduHelp · Early-Warning System</title>
+<meta name="description" content="EduHelp: a two-stage machine learning early-warning system that helps lecturers find students at risk of failing, early enough to help them.">
+<meta property="og:title" content="EduHelp · Early-Warning System">
+<meta property="og:description" content="Two Random Forest models flag at-risk students after Test 1 and again after Test 2, explain why, and leave every decision to the lecturer.">
+<meta property="og:image" content="media/poster.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: one centred reading column (max 1040px) on EduHelp's own warm paper; the app's
+   risk-tier colours (Low / Medium / High) are the only accents, used where they mean something. */
+:root {
+  --paper: #f9f7f3;
+  --card: #ffffff;
+  --ink: #1f1d1a;
+  --muted: #5f5a52;
+  --line: #e6e1d8;
+  --low: #2e5aa8;
+  --low-soft: #e9eff9;
+  --med: #b77a14;
+  --med-soft: #fbf1df;
+  --high: #b83f2f;
+  --high-soft: #fbe9e6;
+  --ok: #2f7a52;
+  --serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #15140f; --card: #1d1c17; --ink: #ece8df; --muted: #a9a396; --line: #34322b;
+    --low: #86a9e6; --low-soft: #1c2433; --med: #e2b25c; --med-soft: #2e2615;
+    --high: #ec8a7b; --high-soft: #34201c; --ok: #7fcf9d; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #15140f; --card: #1d1c17; --ink: #ece8df; --muted: #a9a396; --line: #34322b;
+  --low: #86a9e6; --low-soft: #1c2433; --med: #e2b25c; --med-soft: #2e2615;
+  --high: #ec8a7b; --high-soft: #34201c; --ok: #7fcf9d; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font: 16px/1.65 var(--sans);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1040px; margin: 0 auto; }
+h1, h2, h3 { font-family: var(--serif); font-weight: 600; line-height: 1.2; margin: 0; text-wrap: balance; }
+h2 { font-size: clamp(1.6rem, 3vw, 2.1rem); }
+h3 { font-size: 1.15rem; }
+p { margin: 0; }
+a { color: var(--low); }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--low); outline-offset: 3px; border-radius: 6px; }
+.eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.lede { color: var(--muted); max-width: 62ch; font-size: 1.05rem; }
+section { padding-block: 64px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 28px; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* top bar */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 20px; flex-wrap: wrap; }
+.brand { font-family: var(--serif); font-style: italic; font-weight: 600; font-size: 1.35rem; color: var(--ink); text-decoration: none; }
+.top nav { display: flex; gap: 20px; flex-wrap: wrap; font-size: 14px; }
+.top nav a { color: var(--muted); text-decoration: none; }
+.top nav a:hover { color: var(--ink); }
+
+/* hero */
+.hero { padding-block: 40px 56px; display: grid; gap: 36px; }
+.hero h1 { font-size: clamp(2.4rem, 6vw, 4rem); letter-spacing: -0.01em; }
+.hero h1 em { font-style: italic; color: var(--high); }
+.tiers { display: flex; gap: 8px; flex-wrap: wrap; }
+.tier { font-size: 12.5px; font-weight: 600; padding: 3px 11px; border-radius: 999px; }
+.tier.low { color: var(--low); background: var(--low-soft); }
+.tier.med { color: var(--med); background: var(--med-soft); }
+.tier.high { color: var(--high); background: var(--high-soft); }
+.cta { display: flex; gap: 12px; flex-wrap: wrap; }
+.btn { display: inline-flex; align-items: center; gap: 8px; font: 600 15px var(--sans); padding: 12px 20px; border-radius: 10px; text-decoration: none; }
+.btn.primary { background: var(--ink); color: var(--paper); }
+.btn.ghost { border: 1px solid var(--line); color: var(--ink); background: var(--card); }
+.btn svg { width: 18px; height: 18px; fill: currentColor; }
+.author { font-size: 14px; color: var(--muted); }
+.author strong { color: var(--ink); font-weight: 600; }
+.video { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); box-shadow: 0 12px 40px rgba(31, 29, 26, .08); }
+.video video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: var(--paper); }
+.caption { font-size: 13px; color: var(--muted); }
+
+/* stat row */
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.stat { padding: 22px 22px 20px; display: flex; flex-direction: column; gap: 4px; }
+.stat + .stat { border-left: 1px solid var(--line); }
+.stat b { font-family: var(--serif); font-size: 2.1rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.stat span { font-size: 13.5px; color: var(--muted); }
+
+/* two stages */
+.stages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.stage { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 10px; }
+.stage .when { font-size: 13px; font-weight: 600; color: var(--muted); }
+.stage dl { margin: 6px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 14.5px; }
+.stage dt { color: var(--muted); }
+.stage dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+th, td { padding: 11px 16px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+tr:last-child td { border-bottom: none; }
+td.r, th.r { text-align: right; }
+tr.mine td { font-weight: 600; }
+.pill { font-size: 12.5px; font-weight: 600; padding: 2px 10px; border-radius: 999px; }
+.pill.still { color: var(--high); background: var(--high-soft); }
+.pill.newly { color: var(--med); background: var(--med-soft); }
+.pill.nolonger { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.pill.track { color: var(--low); background: var(--low-soft); }
+.pill.await { color: var(--muted); background: var(--line); }
+
+/* benchmark bars */
+.bench { display: flex; flex-direction: column; gap: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
+.bar-row { display: grid; grid-template-columns: minmax(150px, 230px) 1fr 70px; gap: 14px; align-items: center; font-size: 14.5px; }
+.bar { height: 14px; background: var(--line); border-radius: 999px; overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 999px; background: var(--muted); }
+.bar-row.mine .bar i { background: var(--high); }
+.bar-row.mine { font-weight: 600; }
+.bar-row .v { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* screenshots */
+.shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+figure img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; display: block; background: var(--card); }
+figcaption { font-size: 13.5px; color: var(--muted); }
+.wide { grid-column: 1 / -1; }
+
+/* feature list */
+.features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 32px; }
+.feature { display: flex; flex-direction: column; gap: 6px; }
+.feature p { color: var(--muted); font-size: 15px; }
+
+.note { background: var(--med-soft); border-radius: 12px; padding: 18px 20px; font-size: 15px; display: flex; flex-direction: column; gap: 6px; }
+.note strong { color: var(--ink); }
+.limits { margin: 0; padding-left: 20px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; max-width: 70ch; }
+.stack { display: flex; flex-wrap: wrap; gap: 8px; }
+.stack span { font-size: 13.5px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); }
+
+footer { border-top: 1px solid var(--line); padding-block: 32px 48px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
+
+@media (max-width: 860px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat:nth-child(3) { border-left: none; }
+  .stat:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  section { padding-block: 48px; }
+  .stages, .shots, .features { grid-template-columns: 1fr; }
+  .bar-row { grid-template-columns: 1fr 60px; }
+  .bar-row .bar { grid-column: 1 / -1; grid-row: 2; }
+  .top nav { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="#">EduHelp</a>
+  <nav aria-label="Sections">
+    <a href="#how">How it works</a>
+    <a href="#results">Results</a>
+    <a href="#screens">Screens</a>
+    <a href="#build">Engineering</a>
+    <a href="https://github.com/ynkmrzmn/eduhelp-fyp">GitHub</a>
+  </nav>
+</header>
+
+<div class="hero">
+  <div style="display:flex; flex-direction:column; gap:20px;">
+    <span class="eyebrow">Final Year Project · Computer Science · Universiti Teknologi PETRONAS · 2026</span>
+    <h1>Find struggling students <em>before</em> it’s too late to help.</h1>
+    <p class="lede">EduHelp is a web application with two machine learning models. After Test 1 it flags students at risk of failing Test 2; after Test 2 it re-checks everyone for the final exam. Each flag comes with the reasons behind it, and the lecturer decides what to do.</p>
+    <div class="tiers" aria-label="Risk levels"><span class="tier low">Low</span><span class="tier med">Medium</span><span class="tier high">High</span></div>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/ynkmrzmn/eduhelp-fyp"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>View the code</a>
+      <a class="btn ghost" href="#results">See the results</a>
+    </div>
+    <p class="author">Built by <strong>Nurul Shazliana binti Kamaruzaman</strong></p>
+  </div>
+  <figure>
+    <div class="video">
+      <video controls muted playsinline preload="metadata" poster="media/poster.jpg">
+        <source src="media/eduhelp-demo.mp4" type="video/mp4">
+        Your browser can’t play this video. <a href="media/eduhelp-demo.mp4">Download the demo (MP4)</a>.
+      </video>
+    </div>
+    <figcaption class="caption">Two-minute walkthrough: a lecturer uploads a class after Test 1, then again after Test 2, and follows three students through both stages.</figcaption>
+  </figure>
+</div>
+
+<div class="stats" role="list" aria-label="Key figures">
+  <div class="stat" role="listitem"><b>18<span style="font-size:1.1rem;color:var(--muted)"> / 20</span></b><span>at-risk students flagged after Test 1 (recall 0.90)</span></div>
+  <div class="stat" role="listitem"><b>34<span style="font-size:1.1rem;color:var(--muted)"> / 39</span></b><span>final-exam failures flagged after Test 2 (recall 0.87)</span></div>
+  <div class="stat" role="listitem"><b>204</b><span>automated tests passing, plus 84 manual acceptance cases</span></div>
+  <div class="stat" role="listitem"><b>81.8</b><span>usability score from 15 lecturers (SUS benchmark: 68)</span></div>
+</div>
+
+<section id="how">
+  <span class="eyebrow">How it works</span>
+  <h2>Two stages, matched to a real semester</h2>
+  <p class="lede">Lecturers usually find out a student is struggling only after a major assessment. EduHelp uses the marks a course already collects, so the first warning arrives while there is still time to act.</p>
+  <div class="stages">
+    <article class="stage">
+      <span class="when">Stage 1 · after Quiz, Lab/Tutorial, Assignment and Test 1</span>
+      <h3>Early-warning model</h3>
+      <p>Predicts the chance of scoring below 10/20 on Test 2.</p>
+      <dl><dt>Model</dt><dd>Random Forest, 100 trees, depth 5</dd><dt>Inputs</dt><dd>22 (marks, absences, background)</dd><dt>Threshold</dt><dd>0.195, tuned with F2</dd></dl>
+    </article>
+    <article class="stage">
+      <span class="when">Stage 2 · once Test 2 is marked</span>
+      <h3>Final-exam model</h3>
+      <p>Predicts the chance of scoring below 10/20 on the final exam.</p>
+      <dl><dt>Model</dt><dd>Random Forest, 200 trees, depth 5</dd><dt>Inputs</dt><dd>23 (the same plus Test 2)</dd><dt>Threshold</dt><dd>0.153, tuned with F2</dd></dl>
+    </article>
+  </div>
+  <p class="lede">The two predictions answer different questions, so EduHelp never compares their percentages. It compares risk levels and gives each student one status:</p>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Before Test 2</th><th>For the final exam</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td>High</td><td>No Test 2 yet</td><td><span class="pill await">Awaiting Test 2</span></td></tr>
+        <tr><td>High</td><td>High</td><td><span class="pill still">Still At Risk</span></td></tr>
+        <tr><td>Medium or Low</td><td>High</td><td><span class="pill newly">Newly At Risk</span></td></tr>
+        <tr><td>High</td><td>Medium or Low</td><td><span class="pill nolonger">No Longer At Risk</span></td></tr>
+        <tr><td>Medium or Low</td><td>Medium or Low</td><td><span class="pill track">On Track</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note">
+    <strong>A guide, not a decision-maker.</strong>
+    <span>Every risk level comes with the marks behind it and up to three “what-if” reasons, such as “At 13/20, typical for students who passed, the risk would be 53% instead of 75%.” No email about a student goes out until the lecturer chooses it and confirms, and student emails never show a risk score.</span>
+  </div>
+</section>
+
+<section id="results">
+  <span class="eyebrow">Results</span>
+  <h2>Measured on students the models never saw</h2>
+  <p class="lede">649 students were split 80/20. All tuning used cross-validation on the 519 training students; the 130 test students were used once, at the end.</p>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Model</th><th class="r">Found</th><th class="r">Recall</th><th class="r">Precision</th><th class="r">Accuracy</th><th class="r">ROC-AUC</th></tr></thead>
+      <tbody>
+        <tr><td>Early warning (Test 2 &lt; 10)</td><td class="r">18 of 20</td><td class="r">0.900</td><td class="r">0.529</td><td class="r">86.2%</td><td class="r">0.931</td></tr>
+        <tr><td>Final exam (final &lt; 10)</td><td class="r">34 of 39</td><td class="r">0.872</td><td class="r">0.540</td><td class="r">73.8%</td><td class="r">0.848</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Compared with what a lecturer would do without it</h3>
+  <div class="bench" aria-label="Final-exam failures found among 39 test students">
+    <div class="bar-row mine"><span>EduHelp final-exam model</span><div class="bar"><i style="width:87.2%"></i></div><span class="v">34 of 39</span></div>
+    <div class="bar-row"><span>Flag students who failed Test 2</span><div class="bar"><i style="width:41.0%"></i></div><span class="v">16 of 39</span></div>
+    <p class="caption">Students who later failed the final exam, out of 39 in the test set. Flagging only Test 2 failures misses those who pass Test 2 narrowly and then fail.</p>
+  </div>
+
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Status after Test 2 (all 649 students)</th><th class="r">Students</th><th class="r">Failed the final exam</th></tr></thead>
+      <tbody>
+        <tr><td><span class="pill still">Still At Risk</span></td><td class="r">132</td><td class="r">78.8%</td></tr>
+        <tr><td><span class="pill newly">Newly At Risk</span></td><td class="r">211</td><td class="r">36.0%</td></tr>
+        <tr><td><span class="pill track">On Track</span></td><td class="r">306</td><td class="r">4.6%</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="lede">Together the two at-risk statuses caught 180 of the 194 students who failed (92.8%).</p>
+
+  <div class="note">
+    <strong>What the numbers don’t show yet</strong>
+    <span>The models were trained on the public UCI Student Performance dataset, because real student records can’t leave an institution under Malaysia’s PDPA, and the final-exam marks are simulated. At the early-warning stage the model finds the same students as the simple rule “Test 1 below 10”; its value there is the ranking, the reasons and the follow-up after Test 2. Validating on local students is the next step.</span>
+  </div>
+</section>
+
+<section id="screens">
+  <span class="eyebrow">Screens</span>
+  <h2>What a lecturer sees</h2>
+  <div class="shots">
+    <figure class="wide"><img src="screenshots/dashboard.png" alt="Class dashboard showing total students, risk counts, intervention outcomes and charts" width="1600" height="823"><figcaption>Class dashboard: risk counts, the two-stage outcome cards and risk factors for the class.</figcaption></figure>
+    <figure><img src="screenshots/upload.png" alt="Import page with class details, file upload and checklist" width="1600" height="823"><figcaption>Upload: validated Excel import with clear rules.</figcaption></figure>
+    <figure><img src="screenshots/student.png" alt="Student page with a High risk status and three what-if reasons" width="1600" height="829"><figcaption>Student page: the risk level and why, in marks.</figcaption></figure>
+    <figure class="wide"><img src="screenshots/lecturer-control.png" alt="Notify menu and the What This Means guidance box" width="1363" height="628"><figcaption>Lecturer control: emails only on request, and in-app guidance to treat a flag as a reason to check in.</figcaption></figure>
+  </div>
+</section>
+
+<section id="build">
+  <span class="eyebrow">Engineering</span>
+  <h2>Built like a system people would rely on</h2>
+  <div class="features">
+    <div class="feature"><h3>Recall-first modelling</h3><p>Grid search scored on recall, thresholds tuned with F2, and a repeated cross-validation comparison against five alternatives.</p></div>
+    <div class="feature"><h3>Explainable predictions</h3><p>What-if explanations re-run the model with each weak mark set to a typical passing value, so reasons are stated in marks.</p></div>
+    <div class="feature"><h3>Secure sign-in</h3><p>Hashed passwords, an email code at every sign-in, trusted devices, account lockout and admin approval for new lecturers.</p></div>
+    <div class="feature"><h3>Web protections</h3><p>Role-based access, CSRF tokens, rate limits, Content Security Policy and plain-language error pages.</p></div>
+    <div class="feature"><h3>Model integrity</h3><p>The app checks a SHA-256 hash of every model file at start-up and refuses to run a swapped or tampered model.</p></div>
+    <div class="feature"><h3>Privacy by design</h3><p>Minimal personal data in emails, an audit log of admin edits, and automatic purging under PDPA retention rules.</p></div>
+  </div>
+  <div class="stack" aria-label="Tech stack">
+    <span>Python 3.13</span><span>Flask</span><span>Jinja2</span><span>scikit-learn</span><span>pandas</span><span>MariaDB / MySQL</span><span>Chart.js</span><span>ReportLab</span><span>pytest</span>
+  </div>
+  <ul class="limits">
+    <li>204 automated tests cover sign-in, access control, upload validation, predictions, emails, exports and security.</li>
+    <li>84 manual acceptance test cases, including a 400-pixel phone width, all passed.</li>
+    <li>Scores a 650-student class in about 31 milliseconds.</li>
+  </ul>
+</section>
+
+<footer>
+  <span>EduHelp · Final Year Project, Universiti Teknologi PETRONAS, 2026 · Nurul Shazliana binti Kamaruzaman</span>
+  <a href="https://github.com/ynkmrzmn/eduhelp-fyp">Source code on GitHub</a>
+</footer>
+
+</div>
+</body>
+</html>

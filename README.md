@@ -2,7 +2,9 @@
 
 **A two-stage machine learning early-warning system that helps lecturers find students at risk of failing, early enough to help them.**
 
-EduHelp is a Flask web application built as a Final Year Project (Bachelor of Computer Science, Universiti Teknologi PETRONAS, 2026). A lecturer uploads a class's marks; two Random Forest models predict each student's risk of failing, explain why in plain terms, and update the picture once Test 2 is marked. The lecturer decides what to do: EduHelp guides, it never decides.
+EduHelp is a Flask web application built by **Nurul Shazliana binti Kamaruzaman** as a Final Year Project (Bachelor of Computer Science, Universiti Teknologi PETRONAS, 2026). A lecturer uploads a class's marks; two Random Forest models predict each student's risk of failing, explain why in plain terms, and update the picture once Test 2 is marked. The lecturer decides what to do: EduHelp guides, it never decides.
+
+**[Project page](https://ynkmrzmn.github.io/eduhelp-fyp/)** · **[▶ Watch the 2-minute demo](https://ynkmrzmn.github.io/eduhelp-fyp/media/eduhelp-demo.mp4)**
 
 ![Class dashboard](docs/screenshots/dashboard.png)
 
