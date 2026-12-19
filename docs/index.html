@@ -65,10 +65,13 @@ section { padding-block: 64px; border-top: 1px solid var(--line); display: flex;
 /* top bar: stays at the top while scrolling */
 html { scroll-behavior: smooth; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 21; background: var(--paper); }
-.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--paper);
-       display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; padding-block: 14px; flex-wrap: wrap;
-       border-bottom: 1px solid transparent; transition: border-color .2s; }
-.top.scrolled { border-bottom-color: var(--line); }
+/* full-width bar, a direct child of body, so it sticks in every browser */
+.topbar { position: -webkit-sticky; position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--paper);
+          margin-left: calc(-1 * max(16px, env(safe-area-inset-left, 0px))); margin-right: calc(-1 * max(16px, env(safe-area-inset-right, 0px)));
+          padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+          border-bottom: 1px solid transparent; transition: border-color .2s, box-shadow .2s; }
+.topbar.scrolled { border-bottom-color: var(--line); box-shadow: 0 4px 16px rgba(31, 29, 26, .06); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; padding-block: 14px; flex-wrap: wrap; }
 section, .hero { scroll-margin-top: 76px; }
 .brand { font-family: var(--serif); font-style: italic; font-weight: 600; font-size: 1.35rem; color: var(--ink); text-decoration: none; }
 .top nav { display: flex; gap: 20px; flex-wrap: wrap; font-size: 14px; }
@@ -175,18 +178,19 @@ footer { border-top: 1px solid var(--line); padding-block: 32px 48px; display: f
 </style>
 </head>
 <body>
-<div class="wrap">
-
-<header class="top">
-  <a class="brand" href="#">EduHelp</a>
-  <nav aria-label="Sections">
-    <a href="#how">How it works</a>
-    <a href="#results">Results</a>
-    <a href="#screens">Screens</a>
-    <a href="#build">Engineering</a>
-    <a href="https://github.com/ynkmrzmn/eduhelp-fyp">GitHub</a>
-  </nav>
+<header class="topbar">
+  <div class="wrap top">
+    <a class="brand" href="#">EduHelp</a>
+    <nav aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#results">Results</a>
+      <a href="#screens">Screens</a>
+      <a href="#build">Engineering</a>
+      <a href="https://github.com/ynkmrzmn/eduhelp-fyp">GitHub</a>
+    </nav>
+  </div>
 </header>
+<div class="wrap">
 
 <div class="hero">
   <div style="display:flex; flex-direction:column; gap:20px;">
@@ -335,7 +339,7 @@ footer { border-top: 1px solid var(--line); padding-block: 32px 48px; display: f
 <script>
 // Sticky header: show its bottom border once the page scrolls, and underline the section in view.
 (function () {
-  var top = document.querySelector('.top');
+  var top = document.querySelector('.topbar');
   var links = Array.prototype.slice.call(document.querySelectorAll('.top nav a[href^="#"]'));
   function onScroll() { top.classList.toggle('scrolled', window.scrollY > 4); }
   window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
