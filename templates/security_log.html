@@ -13,7 +13,7 @@
 <p style="color:var(--ink-muted); font-size:14px; margin:0 0 24px;">The latest 200 security events: logins, lockouts, 2FA, password resets, uploads and deletes.</p>
 <div class="log-wrap">
     <table class="log-table">
-        <thead><tr><th>Time</th><th>Event</th><th>Result</th><th>Email</th><th>IP</th><th>Detail</th></tr></thead>
+        <thead><tr><th scope="col">Time</th><th scope="col">Event</th><th scope="col">Result</th><th scope="col">Email</th><th scope="col">IP</th><th scope="col">Detail</th></tr></thead>
         <tbody>
         {% for ev in events %}
             <tr>

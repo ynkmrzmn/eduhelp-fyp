@@ -69,21 +69,27 @@
     <div style="display:flex; gap:10px; flex-shrink:0;">
         {% if not is_admin %}
         <div style="position:relative; display:inline-block;">
-            <button type="button" onclick="document.getElementById('notifyDropdown').style.display = document.getElementById('notifyDropdown').style.display === 'none' ? 'block' : 'none';" style="background:var(--amber); color:var(--card); border:none; text-decoration:none; padding:10px 18px; border-radius:8px; font-weight:600; font-size:14px; display:inline-flex; align-items:center; cursor:pointer;">
+            <button type="button" id="notifyButton" onclick="toggleSection(this, 'notifyDropdown')" aria-expanded="false" aria-controls="notifyDropdown" style="background:var(--amber); color:var(--card); border:none; text-decoration:none; padding:10px 18px; border-radius:8px; font-weight:600; font-size:14px; display:inline-flex; align-items:center; cursor:pointer;">
                 Notify &#9662;
             </button>
+            <p id="notifySending" role="status" hidden style="position:absolute; top:calc(100% + 6px); right:0; width:240px; margin:0; padding:10px 12px; background:var(--card); border:1px solid var(--line); border-radius:8px; font-size:13px; color:var(--ink-muted); z-index:50;">This can take a minute. Please keep this page open.</p>
             <div id="notifyDropdown" style="display:none; position:absolute; top:calc(100% + 6px); right:0; background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 4px 16px rgba(0,0,0,0.12); min-width:200px; z-index:50; overflow:hidden;">
-                {% if high_count > 0 %}
-                <a href="javascript:void(0)" onclick="if(confirm('This will email the academic advisor of each High-risk student in {{ current_class_name }}. Are you sure?')) { document.getElementById('dashboardNotifyForm').submit(); }" style="display:block; padding:10px 16px; color:var(--ink); text-decoration:none; font-size:14px; cursor:pointer;" onmouseover="this.style.background='var(--bg)'" onmouseout="this.style.background='transparent'">
-                    Notify Advisors
+                {% set emails_left = bulk_emails_left() %}
+                <div style="padding:10px 16px; font-size:12px; border-bottom:1px solid var(--line); color:{{ 'var(--red)' if emails_left == 0 else 'var(--amber)' if emails_left < 50 else 'var(--ink-muted)' }};">
+                    {% if emails_left == 0 %}Today's email limit is reached. Try again tomorrow.{% else %}Emails left today: <strong>{{ emails_left }}</strong>{% endif %}
+                </div>
+                {% set at_risk_now = intervention_outcomes.at_risk_now if intervention_outcomes else 0 %}
+                {% if at_risk_now > 0 %}
+                <a href="javascript:void(0)" onclick="sendNotify('dashboardNotifyForm', {{ ('This will email the academic advisor of each student at risk now in ' ~ current_class_name ~ ' (' ~ at_risk_now ~ ' student(s)). Are you sure?') | tojson | forceescape }})" style="display:block; padding:10px 16px; color:var(--ink); text-decoration:none; font-size:14px; cursor:pointer;" onmouseover="this.style.background='var(--bg)'" onmouseout="this.style.background='transparent'">
+                    Email Advisors of At-Risk Students
                 </a>
                 {% endif %}
-                <a href="javascript:void(0)" onclick="if(confirm('This will email attendance/support reminders to flagged students in {{ current_class_name }}. Are you sure?')) { document.getElementById('dashboardNotifyStudentsForm').submit(); }" style="display:block; padding:10px 16px; color:var(--ink); text-decoration:none; font-size:14px; border-top:1px solid var(--line); cursor:pointer;" onmouseover="this.style.background='var(--bg)'" onmouseout="this.style.background='transparent'">
-                    Notify Students by Absence
+                <a href="javascript:void(0)" onclick="sendNotify('dashboardNotifyStudentsForm', {{ ('This will email an attendance reminder to ' ~ attendance_count ~ ' student(s) with more than 10 absences in ' ~ current_class_name ~ ', and email you a summary of at-risk students with no extracurricular activities. Are you sure?') | tojson | forceescape }})" style="display:block; padding:10px 16px; color:var(--ink); text-decoration:none; font-size:14px; border-top:1px solid var(--line); cursor:pointer;" onmouseover="this.style.background='var(--bg)'" onmouseout="this.style.background='transparent'">
+                    Email Students with High Absences
                 </a>
-                {% if high_count > 0 %}
-                <a href="javascript:void(0)" onclick="if(confirm('This will email a direct check-in message to High-risk students in {{ current_class_name }} who aren\'t already covered by the attendance reminder. Are you sure?')) { document.getElementById('dashboardNotifyHighRiskForm').submit(); }" style="display:block; padding:10px 16px; color:var(--ink); text-decoration:none; font-size:14px; border-top:1px solid var(--line); cursor:pointer;" onmouseover="this.style.background='var(--bg)'" onmouseout="this.style.background='transparent'">
-                    Notify High Risk Student
+                {% if at_risk_now > 0 and checkin_counts %}
+                <a href="javascript:void(0)" onclick="sendNotify('dashboardNotifyHighRiskForm', {{ ('This will email a check-in message to ' ~ checkin_counts.to_send ~ ' student(s) at risk now in ' ~ current_class_name ~ '.' ~ ((' ' ~ checkin_counts.skipped ~ ' other(s) got an attendance reminder in the last 7 days and will be skipped.') if checkin_counts.skipped else '') ~ ' Are you sure?') | tojson | forceescape }})" style="display:block; padding:10px 16px; color:var(--ink); text-decoration:none; font-size:14px; border-top:1px solid var(--line); cursor:pointer;" onmouseover="this.style.background='var(--bg)'" onmouseout="this.style.background='transparent'">
+                    Email At-Risk Students
                 </a>
                 {% endif %}
             </div>
@@ -91,10 +97,23 @@
         <form id="dashboardNotifyForm" method="POST" action="/notify-advisors/{{ current_class_id }}" style="display:none;"></form>
         <form id="dashboardNotifyStudentsForm" method="POST" action="/notify-students/{{ current_class_id }}" style="display:none;"></form>
         <form id="dashboardNotifyHighRiskForm" method="POST" action="/notify-high-risk/{{ current_class_id }}" style="display:none;"></form>
+        <script>
+            // After confirming, block a second click and say it's working: sending can take a minute
+            function sendNotify(formId, message) {
+                if (!confirm(message)) return;
+                var button = document.getElementById('notifyButton');
+                button.disabled = true;
+                button.style.cursor = 'wait';
+                button.textContent = 'Sending emails…';
+                document.getElementById('notifyDropdown').style.display = 'none';
+                document.getElementById('notifySending').hidden = false;
+                document.getElementById(formId).submit();
+            }
+        </script>
         {% endif %}
 
         <div style="position:relative; display:inline-block;">
-            <button type="button" onclick="document.getElementById('exportDropdown').style.display = document.getElementById('exportDropdown').style.display === 'none' ? 'block' : 'none';" style="background:var(--blue); color:var(--card); border:none; text-decoration:none; padding:10px 18px; border-radius:8px; font-weight:600; font-size:14px; display:inline-flex; align-items:center; cursor:pointer;">
+            <button type="button" onclick="toggleSection(this, 'exportDropdown')" aria-expanded="false" aria-controls="exportDropdown" style="background:var(--blue); color:var(--card); border:none; text-decoration:none; padding:10px 18px; border-radius:8px; font-weight:600; font-size:14px; display:inline-flex; align-items:center; cursor:pointer;">
                 Export &#9662;
             </button>
             <div id="exportDropdown" style="display:none; position:absolute; top:calc(100% + 6px); right:0; background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 4px 16px rgba(0,0,0,0.12); min-width:190px; z-index:50; overflow:hidden;">
@@ -108,7 +127,7 @@
         </div>
 
         <div style="position:relative; display:inline-block;">
-            <button type="button" onclick="document.getElementById('optionsDropdown').style.display = document.getElementById('optionsDropdown').style.display === 'none' ? 'block' : 'none';" style="background:var(--ink); color:var(--card); border:none; text-decoration:none; padding:10px 18px; border-radius:8px; font-weight:600; font-size:14px; display:inline-flex; align-items:center; cursor:pointer;">
+            <button type="button" onclick="toggleSection(this, 'optionsDropdown')" aria-expanded="false" aria-controls="optionsDropdown" style="background:var(--ink); color:var(--card); border:none; text-decoration:none; padding:10px 18px; border-radius:8px; font-weight:600; font-size:14px; display:inline-flex; align-items:center; cursor:pointer;">
                 Options &#9662;
             </button>
             <div id="optionsDropdown" style="display:none; position:absolute; top:calc(100% + 6px); right:0; background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 4px 16px rgba(0,0,0,0.12); min-width:190px; z-index:50; overflow:hidden;">
@@ -117,7 +136,7 @@
                     Update Class Data
                 </a>
                 {% endif %}
-                <a href="javascript:void(0)" onclick="showDeleteConfirm('{{ current_class_id }}', '{{ current_class_name }}')" style="display:block; padding:10px 16px; color:var(--red); text-decoration:none; font-size:14px; font-weight:600;{% if not is_admin %} border-top:1px solid var(--line);{% endif %}" onmouseover="this.style.background='var(--bg)'" onmouseout="this.style.background='transparent'">
+                <a href="javascript:void(0)" onclick="showDeleteConfirm({{ current_class_id | tojson | forceescape }}, {{ current_class_name | tojson | forceescape }})" style="display:block; padding:10px 16px; color:var(--red); text-decoration:none; font-size:14px; font-weight:600;{% if not is_admin %} border-top:1px solid var(--line);{% endif %}" onmouseover="this.style.background='var(--bg)'" onmouseout="this.style.background='transparent'">
                     Delete Class Data
                 </a>
             </div>
@@ -139,6 +158,8 @@
                     const wrapper = dropdown ? dropdown.closest('div[style*="position:relative"]') : null;
                     if (dropdown && wrapper && !wrapper.contains(e.target)) {
                         dropdown.style.display = 'none';
+                        var toggle = document.querySelector('[aria-controls="' + id + '"]');
+                        if (toggle) toggle.setAttribute('aria-expanded', 'false');
                     }
                 });
             });
@@ -171,7 +192,7 @@
 <div class="filter-row">
     <a href="/dashboard" class="filter-pill {{ 'filter-pill-active' if selected_class == 'overall' }}">Overall</a>
 
-    <select onchange="if (this.value) { location.href = '/dashboard?class=' + encodeURIComponent(this.value); }" class="filter-pill">
+    <select aria-label="Open a class dashboard" onchange="if (this.value) { location.href = '/dashboard?class=' + encodeURIComponent(this.value); }" class="filter-pill">
         <option value="">Select Class</option>
         {% for cname in master_class_names %}
         <option value="{{ cname }}" {% if selected_class == cname %}selected{% endif %}>{{ cname }}</option>
@@ -332,21 +353,21 @@
     <a href="/dashboard" class="filter-pill" style="color:var(--ink-muted); border-style:dashed;">Clear filters ✕</a>
     {% endif %}
 
-    <select onchange="updateSubject(this.value)" class="filter-pill">
+    <select aria-label="Filter by subject" onchange="updateSubject(this.value)" class="filter-pill">
         <option value="">Subject</option>
         {% for subj in available_subjects %}
         <option value="{{ subj }}" {% if request.args.get('subject') == subj %}selected{% endif %}>{{ subj }}</option>
         {% endfor %}
     </select>
 
-    <select onchange="navigateKeepingSubject(this.value)" class="filter-pill">
+    <select aria-label="Filter by year" onchange="navigateKeepingSubject(this.value)" class="filter-pill">
     <option value="">Year</option>
         {% for year in available_years %}
         <option value="year:{{ year }}" {% if context_year == year %}selected{% endif %}>{{ year }}</option>
         {% endfor %}
     </select>
 
-    <select onchange="navigateKeepingSubject(this.value)" class="filter-pill">
+    <select aria-label="Filter by semester" onchange="navigateKeepingSubject(this.value)" class="filter-pill">
         <option value="">Semester</option>
         {% for sem in all_semesters %}
         <option value="semester:{{ sem }}" {% if context_full_semester == sem %}selected{% endif %}>{{ sem }}</option>
@@ -354,20 +375,20 @@
     </select>
 
     {% if selected_class.startswith("semester:") and class_comparison %}
-    <select onchange="navigateToClassWithSubject(this)" class="filter-pill">
+    <select aria-label="Switch class" onchange="navigateToClassWithSubject(this)" class="filter-pill">
         <option value="">Class</option>
         {% for row in class_comparison %}
         <option value="{{ row.semesters[0].class_key }}" data-subject="{{ row.semesters[0].subject or '' }}">{{ row.class_name }}</option>
         {% endfor %}
     </select>
     {% elif current_class_id and sibling_classes %}
-    <select onchange="navigateToClassWithSubject(this)" class="filter-pill">
+    <select aria-label="Switch class" onchange="navigateToClassWithSubject(this)" class="filter-pill">
         {% for cls in sibling_classes %}
         <option value="{{ cls.class_key }}" data-subject="{{ cls.subject or '' }}" {% if cls.class_key == selected_class %}selected{% endif %}>{{ cls.class_name }}</option>
         {% endfor %}
     </select>
     {% elif all_classes_latest %}
-    <select onchange="navigateToClassWithSubject(this)" class="filter-pill">
+    <select aria-label="Switch class" onchange="navigateToClassWithSubject(this)" class="filter-pill">
         <option value="">Class</option>
         {% for cls in all_classes_latest %}
         <option value="{{ cls.class_key }}" data-subject="{{ cls.subject or '' }}" {% if selected_class == cls.class_key %}selected{% endif %}>{{ cls.class_name }}</option>
@@ -380,35 +401,86 @@
 {% set d_combined = medium_count + high_count %}
 {% set d_combined_pct = ((d_combined / total_students * 100) | round(1)) if total_students else 0 %}
 {% set d_high_pct = ((high_count / total_students * 100) | round(1)) if total_students else 0 %}
+<details id="dashboardGlossary" style="background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 18px; margin:0 0 20px; font-size:13px; color:var(--ink-muted);">
+    <summary style="cursor:pointer; font-weight:600; color:var(--ink);">Glossary</summary>
+    <dl style="margin:12px 0 0; line-height:1.6; display:grid; grid-template-columns:minmax(140px, max-content) 1fr; gap:6px 16px;">
+        <dt style="font-weight:600; color:var(--ink);">Risk probability</dt>
+        <dd style="margin:0;">Chance of scoring below 10/20 on <strong>Test 2</strong>, predicted before Test 2.</dd>
+        <dt style="font-weight:600; color:var(--ink);">Risk tier</dt>
+        <dd style="margin:0;">Low / Medium / High. High means "check in now".</dd>
+        <dt style="font-weight:600; color:var(--ink);">Final-exam risk</dt>
+        <dd style="margin:0;">Chance of scoring below 10/20 on the <strong>final exam</strong>, once Test 2 is in. A different prediction, so don't compare the numbers.</dd>
+        <dt style="font-weight:600; color:var(--ink);">Status</dt>
+        <dd style="margin:0;"><strong>Newly At Risk</strong>: not flagged early, but High risk for the final exam. <strong>Still At Risk</strong>: High before Test 2 and for the final exam. <strong>No Longer At Risk</strong>: flagged early, not High for the final exam. <strong>Awaiting Test 2</strong>: High, no Test 2 yet. <strong>On Track</strong>: not High either time.</dd>
+        <dt style="font-weight:600; color:var(--ink);">At risk now</dt>
+        <dd style="margin:0;">Flagged High before Test 2 and no Test 2 yet, or High for the final exam once Test 2 is in (Awaiting Test 2 + Still At Risk + Newly At Risk). Notify emails and the "At Risk Now" export use this group.</dd>
+        <dt style="font-weight:600; color:var(--ink);">What drives risk</dt>
+        <dd style="margin:0;">What the model relies on overall, not one student's reasons.</dd>
+    </dl>
+    <p style="margin:10px 0 0;">Treat a risk score as a reason to check in, not a verdict. The model isn't yet validated on local students.</p>
+</details>
 <div class="dash-stat-strip">
     <a href="{{ '/students?class=' + (selected_class | urlencode) if current_class_id else '/students' }}" class="dash-stat-block dash-stat-clickable">
         <div class="dash-stat-label">Total students</div>
         <div class="dash-stat-num">{{ total_students }}</div>
-        <div class="dash-stat-sub">Across {{ unique_class_names|length }} class{{ 'es' if unique_class_names|length != 1 else '' }}</div>
+        {# One class picked: the total is that class alone, not every class in the subject #}
+        <div class="dash-stat-sub">{% if current_class_id %}In this class{% else %}Across {{ unique_class_names|length }} class{{ 'es' if unique_class_names|length != 1 else '' }}{% endif %}</div>
     </a>
     <a href="/students?tier=medium-high{{ '&class=' + (selected_class | urlencode) if current_class_id else '' }}" class="dash-stat-block dash-stat-clickable">
-        <div class="dash-stat-label">Medium or High risk</div>
+        <div class="dash-stat-label">Medium or High risk (early warning)</div>
         <div class="dash-stat-num">{{ d_combined }}</div>
         <div class="dash-stat-sub">{{ d_combined_pct }}% of students</div>
     </a>
     <a href="/students?tier=High{{ '&class=' + (selected_class | urlencode) if current_class_id else '' }}" class="dash-stat-block dash-stat-clickable" style="background:var(--red-tint);">
-        <div class="dash-stat-label" style="color:var(--red);">High risk only</div>
+        <div class="dash-stat-label" style="color:var(--red);">High risk (early warning)</div>
         <div class="dash-stat-num" style="color:var(--red);">{{ high_count }}</div>
-        <div class="dash-stat-sub" style="color:var(--red);">{{ d_high_pct }}% of students need the closest attention</div>
+        <div class="dash-stat-sub" style="color:var(--red);">{{ d_high_pct }}% of students, flagged before Test 2</div>
     </a>
+    {% if not is_admin and not current_class_id %}
+    <a href="{{ at_risk_now_link }}" class="dash-stat-block dash-stat-clickable" style="background:var(--red-tint);">
+        <div class="dash-stat-label" style="color:var(--red);">At risk now</div>
+        <div class="dash-stat-num" style="color:var(--red);">{{ at_risk_now_count | default(0) }}</div>
+        <div class="dash-stat-sub" style="color:var(--red);">Latest semester of each class: High for the final exam, or flagged early with no Test 2 yet</div>
+    </a>
+    {% elif current_class_id and intervention_outcomes and intervention_outcomes.has_test2 %}
+    <a href="/students?class={{ selected_class | urlencode }}&status={{ 'At Risk Now' | urlencode }}" class="dash-stat-block dash-stat-clickable" style="background:var(--red-tint);">
+        <div class="dash-stat-label" style="color:var(--red);">At risk now</div>
+        <div class="dash-stat-num" style="color:var(--red);">{{ intervention_outcomes.at_risk_now }}</div>
+        <div class="dash-stat-sub" style="color:var(--red);">High for the final exam, or flagged early with no Test 2 yet. Notify and exports use this.</div>
+    </a>
+    {% endif %}
 </div>
 
 {% set io_shown = current_class_id and intervention_outcomes %}
+
+{% if current_class_id and older_model_count %}
+<div role="status" style="background:var(--amber-tint); border:1px solid var(--amber); border-radius:10px; padding:12px 16px; margin-bottom:20px; font-size:13px; color:var(--amber);">
+    ⚠ {{ older_model_count }} student(s) in this class were scored by an older version of the risk model. Re-upload this class's marks to score everyone with the current model.
+</div>
+{% endif %}
 
 {% if current_class_id %}
     {% if io_shown %}
     <div class="section" style="margin-top:0;">
         <div class="section-num">01</div>
         <div class="section-title">Intervention Outcomes</div>
-    <div class="section-sub">How the class's at-risk students are trending, based on Test 2 results so far.</div>
+    <div class="section-sub">Where the class's students stand for the final exam, compared with the early warning.</div>
+    {% if not final_model_loaded %}
+    <div role="status" style="background:var(--amber-tint); border:1px solid var(--amber); border-radius:10px; padding:10px 14px; margin-top:10px; font-size:12px; color:var(--amber);">
+        The final-exam model isn't loaded, so the cards below use the simpler rule (at risk = Test 2 itself below 10/20). Ask the system administrator to restore the final-exam model files.
+    </div>
+    {% endif %}
     <details style="font-size:12px; color:var(--ink-muted); margin-top:8px;">
         <summary style="cursor:pointer; font-weight:600;">What do these labels mean?</summary>
-        <p style="margin:8px 0 0; line-height:1.6;"><strong>Improved</strong>/<strong>Worsened</strong> compare each student's risk before and after Test 2 — a meaningful drop or rise in their predicted risk, not just whether Test 2 itself passed a cutoff. <strong>Stayed At Risk</strong> means still High risk with no meaningful change either way. <strong>Awaiting Test 2</strong> means they were flagged High risk but haven't submitted Test 2 yet.</p>
+        <p style="margin:8px 0 0; line-height:1.6;">In the same order as the cards below:</p>
+        <ol style="margin:4px 0 0; padding-left:20px; line-height:1.6;">
+            <li><strong>Notified</strong>: students who have been sent an advisor alert or attendance reminder at least once.</li>
+            <li><strong>No Longer At Risk</strong>: flagged High before Test 2, and not High risk for the final exam.</li>
+            <li><strong>Still At Risk</strong>: High before Test 2, and High risk for the final exam.</li>
+            <li><strong>Newly At Risk</strong>: not flagged before Test 2, but High risk for the final exam. Worth a check-in.</li>
+            <li><strong>Awaiting Test 2</strong>: flagged High risk, but no Test 2 score yet.</li>
+        </ol>
+        <p style="margin:8px 0 0; line-height:1.6;">"Before" risk is the early-warning model's chance of scoring <strong>below 10/20 on Test 2</strong>. "After" risk is a separate final-exam model's chance of scoring <strong>below 10/20 on the final exam</strong>, using Test 2 as well. In the data the models were trained on, failing the final exam is about twice as common as failing Test 2, so more students are High for the final exam. That's why these cards say where a student stands now, not whether they "got worse". If the final-exam model isn't available, "at risk" means Test 2 itself is below 10/20.</p>
     </details>
         <div class="dash-stat-strip" style="margin-top:16px; margin-bottom:0;">
             <div class="dash-stat-block">
@@ -416,20 +488,20 @@
                 <div class="dash-stat-num">{{ intervention_outcomes.notified }}</div>
                 <div class="dash-stat-sub">Ever sent an advisor alert or reminder</div>
             </div>
-            <a href="/students?class={{ selected_class | urlencode }}&status=Improved" class="dash-stat-block dash-stat-clickable" style="background:var(--green-tint);">
-                <div class="dash-stat-label" style="color:var(--green);">Improved</div>
-                <div class="dash-stat-num" style="color:var(--green);">{{ intervention_outcomes.improved }}</div>
-                <div class="dash-stat-sub" style="color:var(--green);">Predicted High risk, Test 2 shows not at risk</div>
+            <a href="/students?class={{ selected_class | urlencode }}&status={{ 'No Longer At Risk' | urlencode }}" class="dash-stat-block dash-stat-clickable" style="background:var(--green-tint);">
+                <div class="dash-stat-label" style="color:var(--green);">No Longer At Risk</div>
+                <div class="dash-stat-num" style="color:var(--green);">{{ intervention_outcomes.no_longer_at_risk }}</div>
+                <div class="dash-stat-sub" style="color:var(--green);">Flagged early, not High for the final exam</div>
             </a>
-            <a href="/students?class={{ selected_class | urlencode }}&status={{ 'Stayed At Risk' | urlencode }}" class="dash-stat-block dash-stat-clickable" style="background:var(--red-tint);">
-                <div class="dash-stat-label" style="color:var(--red);">Stayed At Risk</div>
-                <div class="dash-stat-num" style="color:var(--red);">{{ intervention_outcomes.stayed_at_risk }}</div>
-                <div class="dash-stat-sub" style="color:var(--red);">Predicted High risk, Test 2 confirms still at risk</div>
+            <a href="/students?class={{ selected_class | urlencode }}&status={{ 'Still At Risk' | urlencode }}" class="dash-stat-block dash-stat-clickable" style="background:var(--red-tint);">
+                <div class="dash-stat-label" style="color:var(--red);">Still At Risk</div>
+                <div class="dash-stat-num" style="color:var(--red);">{{ intervention_outcomes.still_at_risk }}</div>
+                <div class="dash-stat-sub" style="color:var(--red);">High early and for the final exam</div>
             </a>
-            <a href="/students?class={{ selected_class | urlencode }}&status=Worsened" class="dash-stat-block dash-stat-clickable" style="background:var(--amber-tint);">
-                <div class="dash-stat-label" style="color:var(--amber);">Worsened</div>
-                <div class="dash-stat-num" style="color:var(--amber);">{{ intervention_outcomes.worsened }}</div>
-                <div class="dash-stat-sub" style="color:var(--amber);">Not predicted High risk, but Test 2 shows at risk</div>
+            <a href="/students?class={{ selected_class | urlencode }}&status={{ 'Newly At Risk' | urlencode }}" class="dash-stat-block dash-stat-clickable" style="background:var(--amber-tint);">
+                <div class="dash-stat-label" style="color:var(--amber);">Newly At Risk</div>
+                <div class="dash-stat-num" style="color:var(--amber);">{{ intervention_outcomes.newly_at_risk }}</div>
+                <div class="dash-stat-sub" style="color:var(--amber);">Not flagged early, High for the final exam</div>
             </a>
             <div class="dash-stat-block">
                 <div class="dash-stat-label">Awaiting Test 2</div>
@@ -449,7 +521,7 @@
                     <div class="section-title">Risk Distribution by Gender</div>
                     <div class="section-sub">Low / Medium / High breakdown for each gender.</div>
                 </div>
-                <select id="genderFilterSelect" class="filter-pill" style="font-size:12px; padding:6px 12px;" onchange="setGenderRiskFilter(this.value)">
+                <select aria-label="Gender" id="genderFilterSelect" class="filter-pill" style="font-size:12px; padding:6px 12px;" onchange="setGenderRiskFilter(this.value)">
                     <option value="overall">Overall</option>
                     <option value="female">Female</option>
                     <option value="male">Male</option>
@@ -480,7 +552,7 @@
                     <div class="section-title">Student spread</div>
                     <div class="section-sub">Students per range, by risk tier.</div>
                 </div>
-                <select id="scatterXAxis" class="filter-pill" style="font-size:12px; padding:6px 12px;" data-class-key="{{ selected_class }}">
+                <select aria-label="Score to group students by" id="scatterXAxis" class="filter-pill" style="font-size:12px; padding:6px 12px;" data-class-key="{{ selected_class }}">
                     <option value="absences">Absences</option>
                     <option value="failures">Failures</option>
                     <option value="quiz">Quiz Score</option>
@@ -512,7 +584,7 @@
                     <div class="section-title">Risk Distribution by Gender</div>
                     <div class="section-sub">Low / Medium / High breakdown for each gender.</div>
                 </div>
-                <select id="genderFilterSelect" class="filter-pill" style="font-size:12px; padding:6px 12px;" onchange="setGenderRiskFilter(this.value)">
+                <select aria-label="Gender" id="genderFilterSelect" class="filter-pill" style="font-size:12px; padding:6px 12px;" onchange="setGenderRiskFilter(this.value)">
                     <option value="overall">Overall</option>
                     <option value="female">Female</option>
                     <option value="male">Male</option>
@@ -596,7 +668,7 @@
                 <div class="section-title">Grade Distribution</div>
                 <div class="section-sub">Students per score range, by risk tier.</div>
             </div>
-            <select id="gradeFieldSelect" class="filter-pill" style="font-size:12px; padding:6px 12px;" data-class-key="{{ selected_class }}">
+            <select aria-label="Assessment to show" id="gradeFieldSelect" class="filter-pill" style="font-size:12px; padding:6px 12px;" data-class-key="{{ selected_class }}">
                 <option value="quiz">Quiz</option>
                 <option value="test1">Test 1</option>
                 <option value="assignment">Assignment</option>
@@ -612,13 +684,24 @@
         <p id="gradeDistributionEmpty" style="font-size:13px; color:var(--ink-muted);">No grade data to show yet.</p>
         {% endif %}
         {% else %}
-        <div class="section-title">Distribution</div>
-        <div class="section-sub">Students per predicted-risk band (%).</div>
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+            <div>
+                <div class="section-title">Distribution</div>
+                <div class="section-sub">Students per predicted-risk band (%).</div>
+            </div>
+            {% if probability_distribution %}
+            {# Options are filled from the chart's own per-class data, so the list always
+               matches the classes in the current Subject/Year/Semester filters. #}
+            <select id="distClassSelect" class="filter-pill" style="font-size:12px; padding:6px 12px;" aria-label="Show distribution for class" hidden>
+                <option value="">All classes</option>
+            </select>
+            {% endif %}
+        </div>
         {% if probability_distribution %}
         <div style="position:relative; height:220px;">
 <canvas id="riskBarChart" data-labels="{{ probability_distribution.labels | tojson | forceescape }}" data-counts="{{ probability_distribution.counts | tojson | forceescape }}" data-colors="{{ probability_distribution.colors | tojson | forceescape }}" data-breakdown="{{ probability_distribution.breakdown | tojson | forceescape }}"></canvas>
         </div>
-        <p style="font-size:11px; color:var(--ink-muted); margin-top:8px;">Bars are coloured by tier: Low below {{ (low_cutoff_display) }}%, Medium {{ low_cutoff_display }}&ndash;{{ high_cutoff_display }}%, High above {{ high_cutoff_display }}%.</p>
+        <p style="font-size:11px; color:var(--ink-muted); margin-top:8px;">Bars are coloured by tier: Low below {{ (low_cutoff_display) }}%, Medium {{ low_cutoff_display }}&ndash;{{ high_cutoff_display }}%, High {{ high_cutoff_display }}% and above.</p>
         {% else %}
         <p style="font-size:13px; color:var(--ink-muted);">
             {% if has_active_filter %}No students match the current filter combination. Try adjusting the Subject, Year or Semester filter.{% else %}No students to show yet.{% endif %}
@@ -632,7 +715,7 @@
 <div class="section">
     <div class="section-num">{{ "%02d"|format(drives_num) }}</div>
     <div class="section-title">What drives risk</div>
-    <div class="section-sub">The factors the model leans on most, in plain terms.</div>
+    <div class="section-sub">The factors the model leans on most across all students &mdash; not the specific reasons for any one student.</div>
     {% for factor in top_risk_factors %}
     <div class="factor-row">
         <div class="factor-head"><span>{{ factor.name }}</span><span style="color:var(--ink-muted);">{{ factor.importance }}%</span></div>
@@ -944,7 +1027,8 @@ function navigateToClassWithSubject(select) {
         var binCounts = JSON.parse(barCtx.getAttribute('data-counts'));
         var binColors = JSON.parse(barCtx.getAttribute('data-colors'));
         var binBreakdown = JSON.parse(barCtx.getAttribute('data-breakdown'));
-        new Chart(barCtx, {
+        var distClass = '';  // '' = all classes
+        var riskBarChart = new Chart(barCtx, {
             type: 'bar',
             data: { labels: binLabels, datasets: [{ data: binCounts, backgroundColor: binColors }] },
             options: {
@@ -954,9 +1038,10 @@ function navigateToClassWithSubject(select) {
                     tooltip: {
                         callbacks: {
                             label: function (ctx) {
-                                return ctx.parsed.y + ' students total';
+                                return ctx.parsed.y + (distClass ? ' students in ' + distClass : ' students total');
                             },
                             afterLabel: function (ctx) {
+                                if (distClass) return [];
                                 var rows = binBreakdown[ctx.dataIndex] || [];
                                 return rows.map(function (r) { return r.class_name + ': ' + r.count; });
                             }
@@ -965,16 +1050,45 @@ function navigateToClassWithSubject(select) {
                 },
                 scales: {
                     x: { title: { display: true, text: 'Predicted risk probability (%)' } },
-                    y: { beginAtZero: true, title: { display: true, text: 'Students' } }
+                    y: { beginAtZero: true, title: { display: true, text: 'Students' }, ticks: { precision: 0 } }
                 }
             }
         });
+
+        // Class filter: every class that appears in the per-bin breakdown.
+        var distSelect = document.getElementById('distClassSelect');
+        var distClassNames = [];
+        binBreakdown.forEach(function (rows) {
+            rows.forEach(function (r) {
+                if (distClassNames.indexOf(r.class_name) === -1) distClassNames.push(r.class_name);
+            });
+        });
+        distClassNames.sort();
+        if (distSelect && distClassNames.length > 1) {
+            distClassNames.forEach(function (name) {
+                var option = document.createElement('option');
+                option.value = name;
+                option.textContent = name;
+                distSelect.appendChild(option);
+            });
+            distSelect.hidden = false;
+            distSelect.addEventListener('change', function () {
+                distClass = distSelect.value;
+                riskBarChart.data.datasets[0].data = distClass
+                    ? binBreakdown.map(function (rows) {
+                        var row = rows.find(function (r) { return r.class_name === distClass; });
+                        return row ? row.count : 0;
+                    })
+                    : binCounts;
+                riskBarChart.update();
+            });
+        }
     }
 </script>
 
-<div id="deleteConfirmModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); align-items:center; justify-content:center; z-index:150;">
-    <div style="background:var(--card); border-radius:14px; padding:28px; max-width:380px; text-align:center;">
-        <h3 style="margin-top:0; font-family:var(--serif);">Delete Class?</h3>
+<div id="deleteConfirmModal" data-modal style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); align-items:center; justify-content:center; z-index:150;">
+    <div role="dialog" aria-modal="true" aria-labelledby="deleteConfirmModalTitle" style="background:var(--card); border-radius:14px; padding:28px; max-width:380px; text-align:center;">
+        <h3 id="deleteConfirmModalTitle" style="margin-top:0; font-family:var(--serif);">Delete Class?</h3>
         <p id="deleteConfirmText" style="color:var(--ink-muted); font-size:14px; margin-bottom:22px;"></p>
         <form id="deleteConfirmForm" method="POST" action="">
             <div style="display:flex; gap:10px; justify-content:center;">
@@ -985,13 +1099,13 @@ function navigateToClassWithSubject(select) {
     </div>
 </div>
 
-<div id="exportConfirmModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); align-items:center; justify-content:center; z-index:150;">
-    <div style="background:var(--card); border-radius:14px; padding:28px; max-width:380px; text-align:center;">
-        <h3 style="margin-top:0; font-family:var(--serif);">Export Report</h3>
-        <p style="color:var(--ink-muted); font-size:14px; margin-bottom:22px;">Export the full class, or High risk students only?</p>
+<div id="exportConfirmModal" data-modal style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); align-items:center; justify-content:center; z-index:150;">
+    <div role="dialog" aria-modal="true" aria-labelledby="exportConfirmModalTitle" style="background:var(--card); border-radius:14px; padding:28px; max-width:380px; text-align:center;">
+        <h3 id="exportConfirmModalTitle" style="margin-top:0; font-family:var(--serif);">Export Report</h3>
+        <p style="color:var(--ink-muted); font-size:14px; margin-bottom:22px;">Export the whole class, or only students at risk now?</p>
         <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
-            <button type="button" onclick="confirmExportChoice('High')" style="background:var(--red); color:var(--card); border:none; padding:10px 16px; border-radius:8px; font-weight:600; cursor:pointer;">High Risk Only</button>
-            <button type="button" onclick="confirmExportChoice('')" style="background:var(--ink); color:var(--card); border:none; padding:10px 16px; border-radius:8px; font-weight:600; cursor:pointer;">Export Overall</button>
+            <button type="button" onclick="confirmExportChoice('High')" style="background:var(--red); color:var(--card); border:none; padding:10px 16px; border-radius:8px; font-weight:600; cursor:pointer;">At Risk Now</button>
+            <button type="button" onclick="confirmExportChoice('')" style="background:var(--ink); color:var(--card); border:none; padding:10px 16px; border-radius:8px; font-weight:600; cursor:pointer;">Whole Class</button>
             <button type="button" onclick="document.getElementById('exportConfirmModal').style.display='none'" style="background:none; color:var(--ink); border:1px solid var(--line); padding:10px 16px; border-radius:8px; cursor:pointer;">Cancel</button>
         </div>
     </div>
@@ -1000,7 +1114,7 @@ function navigateToClassWithSubject(select) {
 <script>
     function showDeleteConfirm(classId, className) {
         document.getElementById("deleteConfirmText").textContent =
-            "Are you sure you want to delete \"" + className + "\"? This action cannot be undone.";
+            "Are you sure you want to delete \"" + className + "\"? You can undo this for 7 days from Settings → Recently Deleted.";
         document.getElementById("deleteConfirmForm").action = "/delete-class/" + classId;
         document.getElementById("deleteConfirmModal").style.display = "flex";
     }

@@ -29,26 +29,28 @@
     .sem-link:hover { text-decoration: underline; }
     .expand-btn { display: inline-block; transition: transform 0.15s ease; }
     .expand-btn.open { transform: rotate(90deg); }
+    .overview-greeting { font-family: var(--serif); font-size: 20px; font-weight: 500; line-height: 1.3; color: var(--ink); margin: 0 0 10px; }
 </style>
 
-{% set combined = medium_count + high_count %}
-{% set combined_pct = ((combined / total_students * 100) | round(1)) if total_students else 0 %}
 
-<script src="https://cdn.jsdelivr.net/npm/lottie-web@latest/build/player/lottie.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lottie-web@5.13.0/build/player/lottie.min.js" integrity="sha384-vfy4Ln1gWZnGF5PKMEkqQ+kS3n2GAauccVbfcEDS59jQl6EbNsVVCHzSP0OtTpRC" crossorigin="anonymous"></script>
 <style>
-    .overview-wrap { display: flex; justify-content: space-between; align-items: center; gap: 40px; min-height: 48vh; padding: 20px 0 30px 10px; flex-wrap: wrap; }
-    .overview-hero { display: flex; flex-direction: column; justify-content: center; max-width: 560px; flex: 1 1 400px; }
-    .overview-meta { font-size: 11px; color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 22px; }
+    /* Text and illustration centred as one group, in the middle of the space below the nav */
+    .overview-wrap { display: flex; justify-content: center; align-items: center; gap: 56px; min-height: calc(100vh - 190px); padding: 0 0 40px; flex-wrap: wrap; }
+    .overview-hero { display: flex; flex-direction: column; justify-content: center; max-width: 620px; flex: 0 1 620px; }
+    .overview-actions { display: flex; gap: 12px; margin-top: 32px; flex-wrap: wrap; }
+    .overview-meta { font-size: 11px; color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 28px; }
     .overview-heading { font-family: var(--serif); font-size: 44px; line-height: 1.15; font-weight: 700; margin: 0; letter-spacing: -0.015em; color: var(--ink); }
     .overview-sub { font-size: 16px; font-weight: 400; color: var(--ink-muted); margin: 14px 0 0; }
     .overview-cta-btn {
-        display: inline-block; padding: 15px 34px; background: var(--ink); color: var(--card);
+        display: inline-block; padding: 14px 28px; white-space: nowrap; background: var(--ink); color: var(--card);
         border-radius: 999px; font-family: var(--sans); font-size: 14px; font-weight: 600;
         letter-spacing: 0.02em; text-decoration: none; box-shadow: 0 4px 14px rgba(0,0,0,0.1);
         transition: transform 0.15s ease, box-shadow 0.15s ease;
     }
-    .overview-cta-btn:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(0,0,0,0.16); }
-    .overview-visual { position: relative; width: 480px; height: 480px; flex-shrink: 0; }
+    .overview-cta-btn:hover, .overview-cta-btn:focus-visible { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(0,0,0,0.16); text-decoration: underline; text-underline-offset: 3px; }
+    .overview-visual { position: relative; width: 420px; height: 420px; flex-shrink: 0; }
+    @media (max-width: 1100px) { .overview-wrap { min-height: 0; padding-top: 24px; } }
     @media (max-width: 760px) { .overview-visual { display: none; } }
 </style>
 
@@ -67,19 +69,20 @@
 {% else %}
 <div class="overview-wrap">
     <div class="overview-hero">
+        <p class="overview-greeting">Welcome back, {{ session.get('user_name', '') }}</p>
         <div class="overview-meta">
-            {{ current_month_year }} &middot; Morning briefing for {{ session.get('user_name', 'you') }}
+            {{ current_month_year }} &middot; {{ briefing_period }} briefing
         </div>
-        <h1 class="overview-heading"><em>{{ combined }}</em> students could use a closer look this semester</h1>
-        <p class="overview-sub">keep an eye on how that number moves.</p>
-        <div style="display:flex; gap:12px; margin-top:30px; flex-wrap:nowrap;">
-            <a href="/import" class="overview-cta-btn" style="background:var(--card); color:var(--ink); border:1px solid var(--line); box-shadow:none; white-space:nowrap;">Import Student Data</a>
-            <a href="/students" class="overview-cta-btn" style="background:var(--card); color:var(--ink); border:1px solid var(--line); box-shadow:none; white-space:nowrap;">View All Students</a>
-            <a href="/dashboard" class="overview-cta-btn" style="white-space:nowrap;">Go to Dashboard &rarr;</a>
+        <h1 class="overview-heading"><em>{{ at_risk_now_count | default(0) }}</em> students are at risk now</h1>
+        <p class="overview-sub">Flagged High before Test 2, or High for the final exam once Test 2 is in. Keep an eye on how that number moves.</p>
+        <div class="overview-actions">
+            <a href="/import" class="overview-cta-btn" style="background:var(--card); color:var(--ink); border:1px solid var(--line); box-shadow:none;">Import Student Data</a>
+            <a href="/students" class="overview-cta-btn" style="background:var(--card); color:var(--ink); border:1px solid var(--line); box-shadow:none;">View All Students</a>
+            <a href="/dashboard" class="overview-cta-btn">Go to Dashboard &rarr;</a>
         </div>
     </div>
     <div class="overview-visual">
-        <div id="overview-lottie" style="width:480px; height:480px;"></div>
+        <div id="overview-lottie" style="width:420px; height:420px;" role="img" aria-label="Animated illustration of two people reviewing student data and charts"></div>
     </div>
     <script>
         lottie.loadAnimation({

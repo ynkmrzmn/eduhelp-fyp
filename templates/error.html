@@ -1,0 +1,19 @@
+{% extends "base.html" if session.get("user_id") else "base_auth.html" %}
+
+{% block title %}{{ heading }} - EduHelp{% endblock %}
+
+{% block content %}
+<div style="max-width:560px; margin:48px auto; text-align:center;">
+    <p style="font-size:12px; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink-muted); margin:0 0 10px;">Error {{ code }}</p>
+    <h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 12px;">{{ heading }}</h1>
+    <p style="color:var(--ink-muted); font-size:15px; line-height:1.6; margin:0 0 28px;">{{ message }}</p>
+    <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
+        {% if session.get("user_id") %}
+        <a href="/" style="display:inline-block; padding:12px 24px; background:var(--ink); color:var(--card); border-radius:999px; font-weight:600; font-size:14px; text-decoration:none;">Go to Overview</a>
+        <a href="/dashboard" style="display:inline-block; padding:12px 24px; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:999px; font-weight:600; font-size:14px; text-decoration:none;">Go to Dashboard</a>
+        {% else %}
+        <a href="/login" style="display:inline-block; padding:12px 24px; background:var(--ink); color:#fff; border-radius:999px; font-weight:600; font-size:14px; text-decoration:none;">Go to Sign In</a>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

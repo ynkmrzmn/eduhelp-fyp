@@ -27,13 +27,49 @@ def client(app):
     return app.test_client()
 
 
+class Outbox(list):
+    """Emails the app tried to send during a test. Set .fail = True to simulate the
+    mail server being down (send_email_raw then returns False, as it does in real life)."""
+    fail = False
+
+
+@pytest.fixture(autouse=True)
+def outbox(monkeypatch):
+    """Never send real email from tests — capture it instead."""
+    import app as app_module
+    box = Outbox()
+    box.real_send_email_raw = app_module.send_email_raw  # for tests of the SMTP logic itself
+
+    def fake_send_email_raw(to_address, subject, html_body):
+        if box.fail:
+            return False
+        box.append({"to": to_address, "subject": subject, "html": html_body})
+        return True
+
+    monkeypatch.setattr(app_module, "send_email_raw", fake_send_email_raw)
+
+    # Notify batches send through BulkMailer's own connection; capture those the same way
+    box.real_transmit = app_module.BulkMailer._transmit
+
+    def fake_transmit(mailer, msg):
+        if box.fail:
+            raise ConnectionError("mail server down (test)")
+        mailer.connected_once = True
+        box.append({"to": msg["To"], "subject": msg["Subject"],
+                    "html": msg.get_payload(decode=True).decode(msg.get_content_charset() or "utf-8")})
+
+    monkeypatch.setattr(app_module.BulkMailer, "_transmit", fake_transmit)
+    monkeypatch.setattr(app_module, "BULK_RETRY_PAUSE_SECONDS", 0)
+    return box
+
+
 @pytest.fixture(autouse=True)
 def clean_database():
     """Wipe all test data before every single test, so tests never see leftovers from each other."""
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("SET FOREIGN_KEY_CHECKS = 0")
-    for table in ["students", "classes", "notifications", "security_events", "students_master", "users"]:
+    for table in ["students", "classes", "notifications", "security_events", "students_master", "deleted_classes", "email_sends", "users"]:
         cursor.execute(f"DELETE FROM {table}")
     cursor.execute("SET FOREIGN_KEY_CHECKS = 1")
     conn.commit()
@@ -66,10 +102,24 @@ def test_user(app):
     return {"id": user_id, "email": email, "password": password}
 
 
+def trust_device(client, user_id):
+    """Give this test client the signed trusted-device cookie a real browser gets after
+    passing 2FA with "Remember this device" ticked, so logins skip the emailed code."""
+    from app import make_trusted_device_token, trusted_device_cookie_name
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT password_hash FROM users WHERE id = %s", (user_id,))
+    password_hash = cursor.fetchone()[0]
+    cursor.close()
+    conn.close()
+    client.set_cookie(trusted_device_cookie_name(user_id), make_trusted_device_token(user_id, password_hash))
+
+
 @pytest.fixture
 def logged_in_client(client, test_user):
-    """A test client that's already logged in — skips 2FA by marking has_logged_in_before
-    and ticking remember_me, matching your app's real skip-2FA logic."""
+    """A test client that's already logged in — a returning user on a trusted device,
+    so the real skip-2FA path is used."""
+    trust_device(client, test_user["id"])
     client.post(
         "/login",
         data={"email": test_user["email"], "password": test_user["password"], "remember_me": "on"},
@@ -78,8 +128,9 @@ def logged_in_client(client, test_user):
     return client
 
 @pytest.fixture
-def admin_user(app):
-    """Creates one verified ADMIN account directly in the DB."""
+def admin_user(app, client):
+    """Creates one verified ADMIN account directly in the DB, on a trusted device for
+    this test's client so tests can log in as Admin without the emailed code."""
     from werkzeug.security import generate_password_hash
     from app import seed_default_subjects
 
@@ -97,6 +148,7 @@ def admin_user(app):
     cursor.close()
     conn.close()
     seed_default_subjects(user_id)
+    trust_device(client, user_id)
     return {"id": user_id, "email": email, "password": password}
 
 

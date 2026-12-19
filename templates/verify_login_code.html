@@ -8,19 +8,19 @@
 
     <form method="POST" action="/verify-login-code" id="codeForm">
         <div style="display:flex; gap:8px; justify-content:center; margin-bottom:24px;">
-            <input type="text" class="code-box" maxlength="1" inputmode="numeric" autofocus>
-            <input type="text" class="code-box" maxlength="1" inputmode="numeric">
-            <input type="text" class="code-box" maxlength="1" inputmode="numeric">
-            <input type="text" class="code-box" maxlength="1" inputmode="numeric">
-            <input type="text" class="code-box" maxlength="1" inputmode="numeric">
-            <input type="text" class="code-box" maxlength="1" inputmode="numeric">
+            <input aria-label="Digit 1 of 6" type="text" class="code-box" maxlength="1" inputmode="numeric" autofocus>
+            <input aria-label="Digit 2 of 6" type="text" class="code-box" maxlength="1" inputmode="numeric">
+            <input aria-label="Digit 3 of 6" type="text" class="code-box" maxlength="1" inputmode="numeric">
+            <input aria-label="Digit 4 of 6" type="text" class="code-box" maxlength="1" inputmode="numeric">
+            <input aria-label="Digit 5 of 6" type="text" class="code-box" maxlength="1" inputmode="numeric">
+            <input aria-label="Digit 6 of 6" type="text" class="code-box" maxlength="1" inputmode="numeric">
         </div>
         <input type="hidden" name="code" id="fullCode">
 
         <button type="submit">Verify</button>
     </form>
 
-    <p class="auth-footer"><a href="/login">Back to Login</a></p>
+    <p class="auth-footer"><a href="/login">Back to Sign In</a></p>
 
     <style>
         .code-box {

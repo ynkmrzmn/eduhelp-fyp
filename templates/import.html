@@ -7,6 +7,16 @@
     <h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">{{ 'Upload Master Student Database' if is_admin else 'Import Student Data' }}</h1>
     <p style="color:var(--ink-muted); font-size:14px; margin:0 0 24px;">{{ 'Admin only. This data is shared across all lecturers and classes.' if is_admin else "Upload a class file to predict each student's risk." }}</p>
 
+    {% if is_admin and out_of_date_count %}
+    <div id="outOfDateBanner" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; background:var(--amber-tint); border:1px solid var(--amber); border-radius:10px; padding:12px 16px; margin:0 0 24px; font-size:13px; color:var(--amber);">
+        <span>⚠ {{ out_of_date_count }} lecturer prediction(s) are older than the student's latest master details (an earlier recalculation didn't finish).</span>
+        <form method="POST" action="/admin/recalculate-out-of-date" style="margin:0;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" style="width:auto; padding:8px 16px; background:var(--ink); color:var(--card); border:none; border-radius:8px; font-weight:600; font-size:13px; cursor:pointer;">Recalculate out-of-date predictions</button>
+        </form>
+    </div>
+    {% endif %}
+
     <div style="display:grid; grid-template-columns:2fr 1fr; gap:40px; align-items:stretch;">
 
         <div style="padding-right:20px; border-right:1px solid var(--line);">
@@ -17,8 +27,8 @@
 {% if is_admin %}
 <form action="/admin/upload-master" method="POST" enctype="multipart/form-data">
     <div style="margin-bottom:20px;">
-        <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Class Name</label>
-        <input type="text" name="class_name" placeholder="e.g. Ad Astra" required class="import-input" style="margin-top:0;">
+        <label for="imp-class_name" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Class Name</label>
+        <input id="imp-class_name" type="text" name="class_name" placeholder="e.g. Ad Astra" required class="import-input" style="margin-top:0;">
     </div>
 {% else %}
 <form action="/upload" method="POST" enctype="multipart/form-data">
@@ -32,12 +42,12 @@
                 <div style="margin-bottom:28px;">
 <div style="display:grid; grid-template-columns:1.2fr 1fr 0.8fr 0.8fr; gap:14px;">
     <div>
-        <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Class Name</label>
-        <input type="text" name="class_name" value="{{ prefill.class_name }}" placeholder="e.g. Form 5A" required class="import-input" style="margin-top:0;">
+        <label for="imp-class_name-2" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Class Name</label>
+        <input id="imp-class_name-2" type="text" name="class_name" value="{{ prefill.class_name }}" placeholder="e.g. Form 5A" required class="import-input" style="margin-top:0;">
     </div>
 <div>
-    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Subject</label>
-    <input type="text" name="subject" value="{{ prefill.subject }}" list="subjectList" placeholder="Select or type a new subject" required class="import-input" style="margin-top:0;" autocomplete="off">
+    <label for="imp-subject" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Subject</label>
+    <input id="imp-subject" type="text" name="subject" value="{{ prefill.subject }}" list="subjectList" placeholder="Select or type a new subject" required class="import-input" style="margin-top:0;" autocomplete="off">
     <datalist id="subjectList">
         {% for subj in subject_options %}
         <option value="{{ subj }}">
@@ -45,8 +55,8 @@
     </datalist>
 </div>
                         <div>
-                            <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Month</label>
-                            <select name="semester_month" required class="import-input" style="margin-top:0;">
+                            <label for="imp-semester_month" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Month</label>
+                            <select id="imp-semester_month" name="semester_month" required class="import-input" style="margin-top:0;">
                                 <option value="">-- Month --</option>
                                 <option value="January" {% if prefill.semester_month == "January" %}selected{% endif %}>January</option>
                                 <option value="February" {% if prefill.semester_month == "February" %}selected{% endif %}>February</option>
@@ -63,16 +73,18 @@
                             </select>
                         </div>
                         <div>
-                            <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Year</label>
-                            <select name="semester_year" required class="import-input" style="margin-top:0;">
+                            <label for="imp-semester_year" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Year</label>
+                            <select id="imp-semester_year" name="semester_year" required class="import-input" style="margin-top:0;">
                                 <option value="">-- Year --</option>
-                                <option value="2021" {% if prefill.semester_year == "2021" %}selected{% endif %}>2021</option>
-                                <option value="2022" {% if prefill.semester_year == "2022" %}selected{% endif %}>2022</option>
-                                <option value="2023" {% if prefill.semester_year == "2023" %}selected{% endif %}>2023</option>
-                                <option value="2024" {% if prefill.semester_year == "2024" %}selected{% endif %}>2024</option>
-                                <option value="2025" {% if prefill.semester_year == "2025" %}selected{% endif %}>2025</option>
-                                <option value="2026" {% if prefill.semester_year == "2026" %}selected{% endif %}>2026</option>
-                                <option value="2027" {% if prefill.semester_year == "2027" %}selected{% endif %}>2027</option>
+                                {# Five years back to next year, moving with the calendar. A prefilled year
+                                   outside that window (e.g. an older class being updated) is still offered. #}
+                                {% set year_options = range(current_year - 5, current_year + 2) | map('string') | list %}
+                                {% if prefill.semester_year and prefill.semester_year not in year_options %}
+                                <option value="{{ prefill.semester_year }}" selected>{{ prefill.semester_year }}</option>
+                                {% endif %}
+                                {% for y in year_options %}
+                                <option value="{{ y }}" {% if prefill.semester_year == y %}selected{% endif %}>{{ y }}</option>
+                                {% endfor %}
                             </select>
                         </div>
                     </div>
@@ -87,11 +99,11 @@
                 {% endif %}
 
                 <div id="dropZone" style="border:2px dashed var(--line); border-radius:14px; padding:50px 20px; text-align:center; background:var(--bg); cursor:pointer;">
-                    <div style="margin-bottom:10px;"><img src="{{ url_for('static', filename='icons/cloud-icon.svg') }}" width="40" class="theme-icon"></div>
+                    <div style="margin-bottom:10px;"><img src="{{ url_for('static', filename='icons/cloud-icon.svg') }}" width="40" class="theme-icon" alt=""></div>
                     <p style="font-weight:600; margin:0 0 4px;">Drag and drop your file here</p>
                     <p style="color:var(--ink-muted); font-size:13px; margin:0 0 14px;">or</p>
                     <button type="button" onclick="document.getElementById('fileInput').click()" style="width:auto; padding:10px 24px; background:var(--ink); color:var(--card); border:none; border-radius:8px; font-weight:600; cursor:pointer;">Choose File</button>
-                    <input type="file" id="fileInput" name="{{ 'master_file' if is_admin else 'csv_file' }}" accept=".xlsx" required style="display:none;">
+                    <input type="file" id="fileInput" aria-label="Excel file to upload" name="{{ 'master_file' if is_admin else 'csv_file' }}" accept=".xlsx" required style="display:none;">
                     <p id="fileNameDisplay" style="color:var(--ink-muted); font-size:13px; margin-top:14px;">No file chosen</p>
                 </div>
 
@@ -111,10 +123,10 @@
 
             </form>
 
-        <div id="replaceConfirmModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); align-items:center; justify-content:center; z-index:200;">
-    <div style="background:var(--card); border-radius:14px; padding:28px; max-width:420px; width:100%;">
-        <h3 style="margin-top:0; font-family:var(--serif);">Replace existing class?</h3>
-        <p id="replaceConfirmText" style="color:var(--ink-muted); font-size:14px; line-height:1.6;"></p>
+        <div id="replaceConfirmModal" data-modal style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); align-items:center; justify-content:center; z-index:200;">
+    <div role="dialog" aria-modal="true" aria-labelledby="replaceConfirmModalTitle" style="background:var(--card); border-radius:14px; padding:28px; max-width:420px; width:100%;">
+        <h3 id="replaceConfirmModalTitle" style="margin-top:0; font-family:var(--serif);">Replace existing class?</h3>
+        <p id="replaceConfirmText" style="color:var(--ink-muted); font-size:14px; line-height:1.6; white-space:pre-line;"></p>
         <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:20px;">
             <button type="button" onclick="document.getElementById('replaceConfirmModal').style.display='none'" style="background:none; color:var(--ink); border:1px solid var(--line); padding:10px 20px; border-radius:8px; font-weight:600; cursor:pointer;">Cancel</button>
             <button type="button" onclick="confirmReplaceAndSubmit()" style="background:var(--red); color:white; border:none; padding:10px 20px; border-radius:8px; font-weight:600; cursor:pointer;">Yes, Replace</button>
@@ -133,26 +145,29 @@
         }
         e.preventDefault();
 
+        // The whole form (file included) goes to the check, so the server can say which
+        // students would be removed and which Test 2 scores would be kept.
         const formData = new FormData(uploadForm);
-        const checkData = new URLSearchParams();
-        checkData.append("class_name", formData.get("class_name"));
-        checkData.append("subject", formData.get("subject"));
-        checkData.append("semester_month", formData.get("semester_month"));
-        checkData.append("semester_year", formData.get("semester_year"));
 
         fetch("/check-class-exists", {
             method: "POST",
             headers: {
-                "Content-Type": "application/x-www-form-urlencoded",
                 "X-CSRFToken": document.querySelector('meta[name="csrf-token"]').content,
             },
-            body: checkData,
+            body: formData,
         })
         .then(res => res.json())
         .then(data => {
             if (data.exists) {
-                document.getElementById("replaceConfirmText").textContent =
-                    `You've already uploaded "${formData.get("class_name")}" for ${formData.get("semester_month")} ${formData.get("semester_year")} (${formData.get("subject")}) — ${data.total_students} students. Uploading again will REPLACE the old data completely. Continue?`;
+                let message = `You've already uploaded "${formData.get("class_name")}" for ${formData.get("semester_month")} ${formData.get("semester_year")} (${formData.get("subject")}) with ${data.total_students} students. This file will update their marks.`;
+                if (data.removed_count) {
+                    message += `\n\n• ${data.removed_count} student(s) are not in this file and will be removed.`;
+                }
+                if (data.test2_kept_count) {
+                    message += `\n\n• ${data.test2_kept_count} student(s) have Test 2 scores in EduHelp that this file doesn't include. These will be kept.`;
+                }
+                message += `\n\n• Marks in the file replace the ones in EduHelp, including any you corrected in Edit Record, so fix them in your file too.`;
+                document.getElementById("replaceConfirmText").textContent = message + "\n\nContinue?";
                 document.getElementById("replaceConfirmModal").style.display = "flex";
             } else if (data.similar_name) {
                 document.getElementById("replaceConfirmText").textContent =
@@ -212,45 +227,53 @@
                 <h3 style="font-family:var(--serif); margin:0; font-size:18px; font-weight:600;">Before You Upload</h3>
             </div>
             <div style="display:flex; align-items:flex-start; gap:14px; margin-bottom:32px;">
-                <span><img src="{{ url_for('static', filename='icons/check-icon.svg') }}" width="20" class="theme-icon"></span>
-                <p style="font-size:13px; margin:0; color:var(--ink); line-height:1.5;">Ensure your file is in Excel format (.xlsx).</p>
+                <span><img src="{{ url_for('static', filename='icons/check-icon.svg') }}" width="20" class="theme-icon" alt=""></span>
+                <p style="font-size:13px; margin:0; color:var(--ink); line-height:1.5;">Excel files (.xlsx) only.</p>
             </div>
             <div style="display:flex; align-items:flex-start; gap:14px; margin-bottom:32px;">
-                <span><img src="{{ url_for('static', filename='icons/check-icon.svg') }}" width="20" class="theme-icon"></span>
+                <span><img src="{{ url_for('static', filename='icons/check-icon.svg') }}" width="20" class="theme-icon" alt=""></span>
                 <div style="font-size:13px; color:var(--ink); line-height:1.5;">
-            <p style="margin:0 0 6px;">Include these columns:</p>
+            <p style="margin:0 0 6px;">Columns:</p>
                 <ul style="margin:0; padding-left:18px;">
                 {% if is_admin %}
                 <li>Class Name (entered above, not in the file)</li>
-                <li>Student ID, Sex, Age, Address, Parent Status</li>
-                <li>Mother's/Father's Job, Guardian</li>
-                <li>Failures, Activities, Health</li>
+                <li>Student ID, Sex (F/M), Age (10&ndash;25), Address (U/R), Parent Status (T/A)</li>
+                <li>Mother's/Father's Job (teacher, health, services, at_home, other), Guardian (mother, father, other)</li>
+                <li>Failures (0&ndash;10), Activities (yes/no), Health (1&ndash;5)</li>
                 <li>Student email and Advisor email</li>
+                <li>No blank cells. A file with any invalid row is rejected and nothing is saved.</li>
                 {% else %}
-                <li>Student ID (must already exist in the master database — ask Admin if unsure)</li>
-                <li>Absences</li>
-                <li>Quiz, Lab/Tuto, Assignment and Test 1 scores</li>
-                <li>Test 2 score (optional &mdash; can be added later via the student's profile, or by re-uploading this same class's file again with Test 2 filled in)</li>
+                <li>Student ID (registered by Admin; once each)</li>
+                <li>Absences (whole number, 0&ndash;365)</li>
+                <li>Quiz, Lab/Tuto, Assignment, Test 1 (0&ndash;20, half marks like 14.5 allowed, no blanks)</li>
+                <li>Test 2 (optional; can be added later)</li>
+                <li>Headers can be written naturally, e.g. "Student ID" or "Test 1".</li>
                 {% endif %}
                 </ul>
                 </div>
             </div>
-            <div style="display:flex; align-items:flex-start; gap:14px; margin-bottom:40px;">
-                <span><img src="{{ url_for('static', filename='icons/check-icon.svg') }}" width="20" class="theme-icon"></span>
-                <p style="font-size:13px; margin:0; color:var(--ink); line-height:1.5;">{{ 'Existing students (matched by Student ID) will be updated, not duplicated.' if is_admin else 'Check that the data is accurate and up to date.' }}</p>
+            <div style="display:flex; align-items:flex-start; gap:14px; margin-bottom:{{ '40px' if is_admin else '32px' }};">
+                <span><img src="{{ url_for('static', filename='icons/check-icon.svg') }}" width="20" class="theme-icon" alt=""></span>
+                <p style="font-size:13px; margin:0; color:var(--ink); line-height:1.5;">{% if is_admin %}Existing students (matched by Student ID) are updated, not duplicated. If a student's details change, lecturers' risk predictions for them are recalculated automatically.{% else %}Re-uploading the same class, subject and semester replaces it (you'll be asked first). Student details come from Admin's records.{% endif %}</p>
             </div>
+            {% if not is_admin %}
+            <div style="display:flex; align-items:flex-start; gap:14px; margin-bottom:40px;">
+                <span><img src="{{ url_for('static', filename='icons/check-icon.svg') }}" width="20" class="theme-icon" alt=""></span>
+                <p style="font-size:13px; margin:0; color:var(--ink); line-height:1.5;"><strong>Upload only after Quiz, Lab/Tuto, Assignment and Test 1 are marked.</strong> A 0 counts as a real score and raises the student's risk.</p>
+            </div>
+            {% endif %}
 
             <hr style="border:none; border-top:1px solid var(--line); margin:0 0 40px;">
 
             <div style="display:flex; align-items:flex-start; gap:14px; margin-bottom:24px;">
-                <span><img src="{{ url_for('static', filename='icons/help-icon.svg') }}" width="20" class="theme-icon"></span>
+                <span><img src="{{ url_for('static', filename='icons/help-icon.svg') }}" width="20" class="theme-icon" alt=""></span>
                 <div>
                     <p style="font-size:14px; font-weight:600; margin:0 0 6px;">Need Help?</p>
                     <p style="font-size:12px; color:var(--ink-muted); margin:0; line-height:1.5;">Download our sample template to see the correct format and column structure.</p>
                 </div>
             </div>
             <a href="/download-template" class="link-hover-underline" style="display:flex; align-items:center; justify-content:center; gap:8px; text-decoration:none; background:var(--card); color:var(--ink); border:1px solid var(--line); padding:14px; font-size:13px; margin-top:auto; border-radius:8px; font-weight:600;">
-                <img src="{{ url_for('static', filename='icons/download-icon.svg') }}" width="18" class="theme-icon"> Download Template
+                <img src="{{ url_for('static', filename='icons/download-icon.svg') }}" width="18" class="theme-icon" alt=""> Download Template
             </a>
         </div>
     </div>

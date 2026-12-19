@@ -51,7 +51,7 @@
 
 <form method="GET" action="/students" id="filterForm">
     <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:20px;">
-        <select name="class" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+        <select aria-label="Filter by class" name="class" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
             <option value="all" {% if selected_class == "all" %}selected{% endif %}>All Classes</option>
             {% for cname in class_names %}
             <option value="{{ cname }}" {% if selected_class == cname %}selected{% endif %}>{{ cname }}</option>
@@ -59,8 +59,8 @@
         </select>
 
         <div style="position:relative; flex:1; min-width:220px;">
-            <img src="{{ url_for('static', filename='icons/search-icon.svg') }}" width="14" style="position:absolute; left:16px; top:50%; transform:translateY(-50%);">
-            <input type="text" name="search" value="{{ search_query }}" placeholder="Search by student ID..." class="filter-pill" style="width:100%; padding-left:38px; min-width:0;">
+            <img src="{{ url_for('static', filename='icons/search-icon.svg') }}" width="14" style="position:absolute; left:16px; top:50%; transform:translateY(-50%);" alt="">
+            <input aria-label="Search by student ID..." type="text" name="search" value="{{ search_query }}" placeholder="Search by student ID..." class="filter-pill" style="width:100%; padding-left:38px; min-width:0;">
         </div>
 
         {% if selected_class != "all" or search_query %}
@@ -81,7 +81,7 @@
     </p>
     {% endif %}
     <p style="font-size:13px; color:var(--ink-muted); margin-top:0;">
-        {% if total_count > 0 %}Showing {{ start_idx }}–{{ end_idx }} of {{ total_count }} records{% else %}No students found{% endif %}
+        {% if total_count > 0 %}Showing {{ start_idx }}–{{ end_idx }} of {{ total_count }} students{% else %}No students found{% endif %}
     </p>
 
       <style>
@@ -92,11 +92,11 @@
     <table class="students-table">
         <thead>
             <tr>
-                <th>Student ID</th>
-                <th>Class</th>
-                <th class="sortable" data-sort="failures">Failures <span class="sort-arrow">⇅</span></th>
-                <th>Student Email</th>
-                <th>Advisor Email</th>
+                <th scope="col">Student ID</th>
+                <th scope="col">Class</th>
+                <th scope="col" class="sortable" data-sort="failures">Failures <span class="sort-arrow">⇅</span></th>
+                <th scope="col">Student Email</th>
+                <th scope="col">Advisor Email</th>
             </tr>
         </thead>
         <tbody>

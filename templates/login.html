@@ -3,32 +3,34 @@
 {% block title %}Login - EduHelp{% endblock %}
 
 {% block content %}
-    <div class="auth-icon"><img src="{{ url_for('static', filename='icons/eduhelp-icon.png') }}" width="64"></div>
+    <div class="auth-icon"><img src="{{ url_for('static', filename='icons/eduhelp-icon.png') }}" width="64" alt="EduHelp logo"></div>
     <h1 style="margin-bottom:28px;">Sign in to EduHelp</h1>
 
     <form method="POST" action="/login">
-        <label class="field-label">Email</label>
+        <label class="field-label" for="loginEmail">Email</label>
         <div class="input-icon-wrap">
-            <input type="email" name="email" placeholder="abc@gmail.com" required style="padding-left:16px;">
+            <input type="email" name="email" id="loginEmail" placeholder="abc@gmail.com" required autocomplete="username" style="padding-left:16px;">
         </div>
 
-        <label class="field-label">Password</label>
+        <label class="field-label" for="loginPassword">Password</label>
         <div class="input-icon-wrap" style="position:relative;">
-            <input type="password" name="password" id="loginPassword" placeholder="••••••••" required style="padding-left:16px; padding-right:44px;">
-            <span onclick="togglePassword('loginPassword', this)" class="password-toggle">
-                <img src="{{ url_for('static', filename='icons/eye-closed-icon.svg') }}" width="18" class="toggle-icon">
+            <input type="password" name="password" id="loginPassword" placeholder="••••••••" required autocomplete="current-password" style="padding-left:16px; padding-right:44px;">
+            <span onclick="togglePassword('loginPassword', this)" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); togglePassword('loginPassword', this); }"
+                  class="password-toggle" role="button" tabindex="0" aria-label="Show password" aria-pressed="false">
+                <img src="{{ url_for('static', filename='icons/eye-closed-icon.svg') }}" width="18" class="toggle-icon" alt="">
             </span>
         </div>
 
         <div class="form-row">
-            <label><input type="checkbox" name="remember_me"> Remember me</label>
+            <label title="Skips the email code on this browser for 30 days. Don't tick this on a shared computer."><input type="checkbox" name="remember_me"> Remember this device</label>
             <a href="/forgot-password" class="auth-link">Forgot password?</a>
         </div>
 
-        <button type="submit">Log In</button>
+        <button type="submit">Sign In</button>
     </form>
 
     <p class="auth-footer">Don't have an account? <a href="/register" class="auth-link">Sign up</a></p>
+    <p class="auth-footer" style="margin-top:6px;"><a href="/request-unlock" class="auth-link">Locked out? Email me an unlock link</a></p>
 
     <script>
         function togglePassword(inputId, toggleEl) {
@@ -37,9 +39,13 @@
             if (input.type === "password") {
                 input.type = "text";
                 icon.src = "{{ url_for('static', filename='icons/eye-opened-icon.svg') }}";
+                toggleEl.setAttribute("aria-label", "Hide password");
+                toggleEl.setAttribute("aria-pressed", "true");
             } else {
                 input.type = "password";
                 icon.src = "{{ url_for('static', filename='icons/eye-closed-icon.svg') }}";
+                toggleEl.setAttribute("aria-label", "Show password");
+                toggleEl.setAttribute("aria-pressed", "false");
             }
         }
     </script>

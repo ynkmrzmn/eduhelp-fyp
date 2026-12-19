@@ -12,9 +12,10 @@
             font-family: var(--serif);
             margin-bottom: 20px;
         }
-        .risk-Low { background: #27ae60; }
-        .risk-Medium { background: #e67e22; }
-        .risk-High { background: #e74c3c; }
+        /* Dark enough for white text to pass WCAG AA (≥4.5:1) */
+        .risk-Low { background: #1e8449; }
+        .risk-Medium { background: #a3570f; }
+        .risk-High { background: #b8402f; }
         .data-card-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 20px; }
         .data-card {
             background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px;
@@ -23,6 +24,16 @@
         .data-card-label { font-size: 13px; color: var(--ink-muted); margin-bottom: 6px; }
         .data-card-value { font-family: var(--serif); font-size: 22px; font-weight: 600; color: var(--ink); }
         .data-card-icon { opacity: 0.7; }
+        /* Same pills as the Students page Status column */
+        .student-status { font-size: 13px; color: var(--ink-muted); margin: 0 0 20px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .status-pill { font-size: 11px; padding: 3px 10px; border-radius: 4px; font-weight: 700; white-space: nowrap; }
+        .status-no-longer-at-risk { background: var(--green-tint); color: var(--green); }
+        .status-still-at-risk { background: var(--red-tint); color: var(--red); }
+        .status-newly-at-risk { background: var(--amber-tint); color: var(--amber); }
+        .status-awaiting-test-2 { background: var(--bg); color: var(--ink-muted); border: 1px solid var(--line); }
+        .status-on-track { background: var(--blue-tint); color: var(--blue); }
+        @media (max-width: 900px) { .data-card-grid { grid-template-columns: repeat(2, 1fr); } }
+        @media (max-width: 560px) { .data-card-grid { grid-template-columns: 1fr; } }
     </style>
 
     <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap;">
@@ -31,57 +42,78 @@
             <p style="color:var(--ink-muted); font-size:14px; margin:0 0 20px;">Class: <strong style="color:var(--ink);">{{ class_name }}</strong></p>
         </div>
         <a href="/student/{{ class_name }}/{{ student.student_id }}/export-pdf" style="display:inline-block; background:var(--blue); color:white; text-decoration:none; padding:10px 20px; border-radius:8px; font-weight:600; white-space:nowrap;">
-            Export PDF Report
+            {{ 'Export Student Record' if is_admin else 'Export PDF Report' }}
         </a>
     </div>
 
+    {% macro why_box(title, reasons) %}
+    <div style="background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 16px; margin-top:8px; font-size:13px; color:var(--ink);">
+        <strong>{{ title }}</strong>
+        <ul style="margin:6px 0 0; padding-left:18px; line-height:1.6;">
+            {% for reason in reasons %}
+            <li>{{ reason }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endmacro %}
     {% if not is_admin %}
     {% if has_final_prediction %}
-    <div style="display:flex; gap:14px; flex-wrap:wrap; margin-bottom:8px;">
-        <div class="risk-banner risk-{{ student.risk_tier }}" style="flex:1; min-width:220px; margin-bottom:0;">
-            <div style="font-size:12px; opacity:0.85; margin-bottom:4px;">Before Test 2</div>
+    <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-start; margin-bottom:8px;">
+        <div style="flex:1; min-width:220px;">
+            <div class="risk-banner risk-{{ student.risk_tier }}" style="margin-bottom:0;">
+                <div style="font-size:12px; opacity:0.85; margin-bottom:4px;">Before Test 2</div>
+                Risk Status: {{ student.risk_tier }} Risk ({{ "%.0f"|format(student.risk_probability * 100) }}% probability)
+            </div>
+            {% if risk_reasons %}{{ why_box("Why this student wasn't flagged before Test 2" if student.risk_tier == 'Low' else "Why this student is flagged before Test 2", risk_reasons) }}{% endif %}
+        </div>
+        <div style="flex:1; min-width:220px;">
+            <div class="risk-banner risk-{{ final_risk_tier }}" style="margin-bottom:0;">
+                <div style="font-size:12px; opacity:0.85; margin-bottom:4px;">After Test 2</div>
+                Risk Status: {{ final_risk_tier }} Risk ({{ final_risk_probability_pct }}% probability)
+            </div>
+            {% if final_risk_reasons and final_risk_tier != 'Low' %}{{ why_box("Why this student is at risk for the final exam", final_risk_reasons) }}{% endif %}
+        </div>
+    </div>
+    {% else %}
+    <div style="margin-bottom:8px;">
+        <div class="risk-banner risk-{{ student.risk_tier }}" style="margin-bottom:0;">
             Risk Status: {{ student.risk_tier }} Risk ({{ "%.0f"|format(student.risk_probability * 100) }}% probability)
         </div>
-        <div class="risk-banner risk-{{ final_risk_tier }}" style="flex:1; min-width:220px; margin-bottom:0;">
-            <div style="font-size:12px; opacity:0.85; margin-bottom:4px;">After Test 2</div>
-            Risk Status: {{ final_risk_tier }} Risk ({{ final_risk_probability_pct }}% probability)
-        </div>
+        {% if risk_reasons %}{{ why_box("Why this student wasn't flagged before Test 2" if student.risk_tier == 'Low' else "Why this student is flagged before Test 2", risk_reasons) }}{% endif %}
     </div>
-    {% if risk_agreement_note %}
-    <p style="font-size:12px; margin:0 0 20px; font-weight:600;
-        {% if risk_agreement_tone == 'good' %}color:var(--green);
-        {% elif risk_agreement_tone == 'warning' %}color:var(--amber);
-        {% else %}color:var(--ink-muted);{% endif %}">
-        {{ risk_agreement_note }}
+    {% endif %}
+    <p class="student-status">
+        <strong style="color:var(--ink);">Status:</strong>
+        <span class="status-pill status-{{ status | lower | replace(' ', '-') }}">{{ status }}</span>
+        <span>{{ status_description[:1] | upper }}{{ status_description[1:] }}</span>
     </p>
-    {% endif %}
-    {% else %}
-    <div class="risk-banner risk-{{ student.risk_tier }}">
-        Risk Status: {{ student.risk_tier }} Risk ({{ "%.0f"|format(student.risk_probability * 100) }}% probability)
-    </div>
-    {% endif %}
-
     <details style="background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 18px; margin:0 0 20px; font-size:13px; color:var(--ink-muted);">
         <summary style="cursor:pointer; font-weight:600; color:var(--ink);">What do these numbers mean?</summary>
         <div style="margin-top:12px; line-height:1.7;">
-            <p style="margin:0 0 10px;"><strong>Risk probability</strong> is this model's estimate of how likely this student is to score <strong>below 10/20</strong> on their final exam, based on their quiz, test, attendance and background data. <strong>Low / Medium / High</strong> are just that probability sorted into three bands.</p>
+            <p style="margin:0 0 10px;"><strong>Before Test 2</strong>: chance of scoring <strong>below 10/20 on Test 2</strong>, predicted from Quiz, Lab/Tuto, Assignment, Test 1, absences and background. <strong>Low / Medium / High</strong> sort that chance into three bands.</p>
             {% if has_final_prediction %}
-            <p style="margin:0 0 10px;"><strong>Before Test 2</strong> is the early prediction made before Test 2 existed. <strong>After Test 2</strong> comes from a separate, second model, trained once Test 2 is available — it isn't meant to be compared number-for-number with the first one (e.g. 7% vs 20% doesn't mean "nearly 3x worse"; they're not on the same scale). Only the risk tier and the note above are meant to be read together across the two.</p>
+            <p style="margin:0 0 10px;"><strong>After Test 2</strong>: a separate model's chance of scoring <strong>below 10/20 on the final exam</strong>, using Test 2 as well. {{ final_vs_early_note }}</p>
             {% endif %}
-            <p style="margin:0;"><strong>Status</strong> (on the Students page) compares these two predictions for you: <strong>Improved</strong> = risk dropped meaningfully after Test 2, <strong>Worsened</strong> = it rose, <strong>Stayed At Risk</strong> = still High risk with no meaningful change, <strong>On Track</strong> = not currently flagged, <strong>Awaiting Test 2</strong> = flagged High risk but Test 2 hasn't been submitted yet.</p>
+            <p style="margin:0;"><strong>Status</strong> (shown above and on the Students page): <strong>Newly At Risk</strong> (not flagged early, High for the final exam), <strong>Still At Risk</strong> (High both times), <strong>No Longer At Risk</strong> (flagged early, not High for the final exam), <strong>Awaiting Test 2</strong> (High, no Test 2 yet), <strong>On Track</strong> (not High either time).</p>
         </div>
     </details>
     {% endif %}
 
+    {% if older_model and not is_admin %}
+    <div role="status" style="background:var(--amber-tint); border:1px solid var(--amber); border-radius:10px; padding:12px 16px; margin-bottom:20px; font-size:13px; color:var(--amber);">
+        ⚠ This prediction was made by an older version of the risk model. Re-upload this class's marks to score it with the current model.
+    </div>
+    {% endif %}
+
     {% if is_stale %}
     <div style="background:var(--amber-tint); border:1px solid var(--amber); border-radius:10px; padding:12px 16px; margin-bottom:20px; font-size:13px; color:var(--amber); display:flex; align-items:center; gap:8px;">
-        ⚠ Master data for this student was updated after this risk prediction was calculated. The figures above may not reflect the latest corrections — ask the lecturer to re-upload marks for this class to refresh them.
+        ⚠ Master data for this student was updated after this risk prediction was calculated. The figures above may not reflect the latest corrections. Admin can fix this with "Recalculate out-of-date predictions" on the Register Students page, or the lecturer can re-upload this class.
     </div>
     {% endif %}
 
         {% if has_checkpoint_data and not is_admin %}
     <div style="background:var(--card); border:1px solid var(--line); border-radius:16px; padding:25px; margin-bottom:20px;">
-        <h3 style="font-family:var(--serif); margin-top:0; font-size:18px; font-weight:600;">Performance This Semester</h3>
+        <h3 style="font-family:var(--serif); margin-top:0; font-size:18px; font-weight:600;">Score Trend This Semester</h3>
         <canvas id="checkpointChart" style="max-height:220px;"
             data-labels="{{ checkpoint_labels | tojson | forceescape }}"
             data-values="{{ checkpoint_values | tojson | forceescape }}">
@@ -120,24 +152,7 @@
     </script>
     {% endif %}
 
-    {% if has_final_prediction %}
-    <div style="background:var(--card); border:1px solid var(--line); border-radius:16px; padding:22px 24px; margin-bottom:20px;">
-        <p style="font-size:13px; font-weight:600; margin:0 0 2px; color:var(--ink);">Final Exam Risk Prediction</p>
-        <p style="font-size:11px; color:var(--ink-muted); font-style:italic; margin:0 0 14px;">Forward-looking prediction based on Test 2 performance &mdash; shown alongside the original early-risk prediction, not instead of it.</p>
-        <div class="risk-banner risk-{{ final_risk_tier }}" style="margin-bottom:0;">
-            {{ final_risk_tier }} Risk ({{ final_risk_probability_pct }}% probability)
-        </div>
-        {% if final_risk_explanation %}
-        <ul style="margin:14px 0 0; padding-left:18px; font-size:13px; color:var(--ink-muted); line-height:1.7;">
-            {% for reason in final_risk_explanation %}
-            <li>{{ reason }}</li>
-            {% endfor %}
-        </ul>
-        {% endif %}
-    </div>
-    {% endif %}
-
-    {% if progress|length > 1 %}
+    {% if progress|length > 1 and not is_admin %}
     <div style="background:var(--card); border:1px solid var(--line); border-radius:16px; padding:25px; margin-bottom:20px;">
         <h3 style="font-family:var(--serif); margin-top:0; font-size:18px; font-weight:600;">Progress Across Semesters</h3>
         <canvas id="studentProgressChart" style="max-height:180px;"
@@ -229,36 +244,36 @@
     </div>
 
     {% if not is_admin %}
-    <h3 style="font-family:var(--serif); font-size:16px; font-weight:600; margin:28px 0 12px; color:var(--ink);">Performance This Semester</h3>
+    <h3 style="font-family:var(--serif); font-size:16px; font-weight:600; margin:28px 0 12px; color:var(--ink);">Scores This Semester</h3>
     <div class="data-card-grid">
         <div class="data-card">
             <div>
                 <div class="data-card-label">Quiz Score</div>
-                <div class="data-card-value">{{ student.quiz }}/20</div>
+                <div class="data-card-value">{{ student.quiz | mark }}/20</div>
             </div>
         </div>
         <div class="data-card">
             <div>
                 <div class="data-card-label">Lab/Tuto Score</div>
-                <div class="data-card-value">{% if student.labtuto is defined and student.labtuto == student.labtuto %}{{ student.labtuto }}/20{% else %}—{% endif %}</div>
+                <div class="data-card-value">{% if student.labtuto is defined and student.labtuto is not none and student.labtuto == student.labtuto %}{{ student.labtuto | mark }}/20{% else %}—{% endif %}</div>
             </div>
         </div>
         <div class="data-card">
             <div>
                 <div class="data-card-label">Assignment Score</div>
-                <div class="data-card-value">{% if student.assignment is defined and student.assignment == student.assignment %}{{ student.assignment }}/20{% else %}—{% endif %}</div>
+                <div class="data-card-value">{% if student.assignment is defined and student.assignment is not none and student.assignment == student.assignment %}{{ student.assignment | mark }}/20{% else %}—{% endif %}</div>
             </div>
         </div>
         <div class="data-card">
             <div>
                 <div class="data-card-label">Test 1 Score</div>
-<div class="data-card-value">{% if student.test1 is defined and student.test1 == student.test1 %}{{ student.test1 }}/20{% else %}—{% endif %}</div>
+<div class="data-card-value">{% if student.test1 is defined and student.test1 is not none and student.test1 == student.test1 %}{{ student.test1 | mark }}/20{% else %}—{% endif %}</div>
             </div>
         </div>
         <div class="data-card">
             <div>
                 <div class="data-card-label">Test 2 Score</div>
-                <div class="data-card-value">{% if student.test2 is defined and student.test2 == student.test2 %}{{ student.test2 }}/20{% else %}—{% endif %}</div>
+                <div class="data-card-value">{% if student.test2 is defined and student.test2 is not none and student.test2 == student.test2 %}{{ student.test2 | mark }}/20{% else %}—{% endif %}</div>
             </div>
         </div>
     </div>
@@ -285,106 +300,129 @@
             </div>
         </div>
     </div>
+
+    <h3 style="font-family:var(--serif); font-size:16px; font-weight:600; margin:28px 0 12px; color:var(--ink);">Contact</h3>
+    <div class="data-card-grid">
+        <div class="data-card">
+            <div>
+                <div class="data-card-label">Student Email</div>
+                <div class="data-card-value" style="font-size:15px; overflow-wrap:anywhere;">{{ contact.student_email or "—" }}</div>
+            </div>
+        </div>
+        <div class="data-card">
+            <div>
+                <div class="data-card-label">Advisor Email</div>
+                <div class="data-card-value" style="font-size:15px; overflow-wrap:anywhere;">{{ contact.advisor_email or "—" }}</div>
+            </div>
+        </div>
+    </div>
 <div style="margin-top:28px; padding-top:20px; border-top:1px solid var(--line);">
 {% if not is_admin %}
-<button type="button" onclick="document.getElementById('editStudentForm').style.display = document.getElementById('editStudentForm').style.display === 'none' ? 'block' : 'none';" style="background:var(--card); color:var(--ink); border:1px solid var(--line); padding:10px 20px; border-radius:8px; font-weight:600; cursor:pointer;">
+<button type="button" onclick="toggleSection(this, 'editStudentForm')" aria-expanded="false" aria-controls="editStudentForm" style="background:var(--card); color:var(--ink); border:1px solid var(--line); padding:10px 20px; border-radius:8px; font-weight:600; cursor:pointer;">
     Edit Record
 </button>
 {% else %}
-<button type="button" onclick="document.getElementById('adminEditForm').style.display = document.getElementById('adminEditForm').style.display === 'none' ? 'block' : 'none';" style="background:var(--card); color:var(--ink); border:1px solid var(--line); padding:10px 20px; border-radius:8px; font-weight:600; cursor:pointer;">
-    Edit Class Data
+<button type="button" onclick="toggleSection(this, 'adminEditForm')" aria-expanded="false" aria-controls="adminEditForm" style="background:var(--card); color:var(--ink); border:1px solid var(--line); padding:10px 20px; border-radius:8px; font-weight:600; cursor:pointer;">
+    Edit Student Details
 </button>
 {% endif %}
 
+    {% if not is_admin %}
      <div id="editStudentForm" style="display:none; margin-top:16px; max-width:420px;">
         <form method="POST" action="/student/{{ class_name }}/{{ student.student_id }}/edit">
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:14px;">
                 <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Absences</label>
-                    <input type="number" name="absences" value="{{ student.absences }}" min="0" max="365" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                    <label for="edit-absences" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Absences</label>
+                    <input id="edit-absences" type="number" name="absences" value="{{ student.absences }}" min="0" max="365" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                 </div>
                 <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Quiz Score (0-20)</label>
-                    <input type="number" name="quiz" value="{{ student.quiz }}" min="0" max="20" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                    <label for="edit-quiz" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Quiz Score (0-20)</label>
+                    <input id="edit-quiz" type="number" step="0.1" name="quiz" value="{{ student.quiz }}" min="0" max="20" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                 </div>
                 <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Lab/Tuto Score (0-20)</label>
-                    <input type="number" name="labtuto" value="{{ student.labtuto }}" min="0" max="20" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                    <label for="edit-labtuto" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Lab/Tuto Score (0-20)</label>
+                    <input id="edit-labtuto" type="number" step="0.1" name="labtuto" value="{{ student.labtuto }}" min="0" max="20" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                 </div>
                 <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Assignment Score (0-20)</label>
-                    <input type="number" name="assignment" value="{{ student.assignment }}" min="0" max="20" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                    <label for="edit-assignment" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Assignment Score (0-20)</label>
+                    <input id="edit-assignment" type="number" step="0.1" name="assignment" value="{{ student.assignment }}" min="0" max="20" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                 </div>
                 <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Test 1 Score (0-20)</label>
-                    <input type="number" name="test1" value="{{ student.test1 }}" min="0" max="20" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                    <label for="edit-test1" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Test 1 Score (0-20)</label>
+                    <input id="edit-test1" type="number" step="0.1" name="test1" value="{{ student.test1 }}" min="0" max="20" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                 </div>
                 <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Test 2 Score (0-20)</label>
-                    <input type="number" name="test2" value="{{ student.test2 if student.test2 is defined and student.test2 == student.test2 else '' }}" min="0" max="20" placeholder="Not yet available" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                    <label for="edit-test2" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Test 2 Score (0-20)</label>
+                    <input id="edit-test2" type="number" step="0.1" name="test2" value="{{ student.test2 if student.test2 is defined and student.test2 is not none and student.test2 == student.test2 else '' }}" min="0" max="20" placeholder="Not yet available" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                    {% if student.test2 is defined and student.test2 is not none and student.test2 == student.test2 %}
+                    <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--ink-muted); margin-top:6px; cursor:pointer;">
+                        <input type="checkbox" name="clear_test2" value="1"> Clear Test 2 (entered by mistake)
+                    </label>
+                    {% endif %}
                 </div>
             </div>
-            <p style="font-size:12px; color:var(--ink-muted); margin-bottom:14px;">Changing these values will recalculate this student's risk prediction, and the class's overall risk counts if the risk tier changes.</p>
+            <p style="font-size:12px; color:var(--ink-muted); margin-bottom:14px;">Saving recalculates this student's risk (and the class's risk counts if the tier changes).</p>
             <button type="submit" style="background:var(--ink); color:var(--card); border:none; padding:10px 24px; border-radius:8px; font-weight:600; cursor:pointer;">Save Changes</button>
         </form>
     </div>
+    {% endif %}
 
     {% if is_admin %}
     <div id="adminEditForm" style="display:none; margin-top:16px; max-width:460px;">
         <form method="POST" action="/admin/student/{{ class_name }}/{{ student.student_id }}/edit">
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:14px;">
                 <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Sex</label>
-                    <select name="sex" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                    <label for="edit-sex" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Sex</label>
+                    <select id="edit-sex" name="sex" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                         <option value="F" {% if student.sex == "F" %}selected{% endif %}>F</option>
                         <option value="M" {% if student.sex == "M" %}selected{% endif %}>M</option>
                     </select>
                 </div>
                 <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Age</label>
-                    <input type="number" name="age" value="{{ student.age }}" min="10" max="25" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                    <label for="edit-age" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Age</label>
+                    <input id="edit-age" type="number" name="age" value="{{ student.age }}" min="10" max="25" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                 </div>
                 <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Address</label>
-                    <select name="address" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                    <label for="edit-address" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Address</label>
+                    <select id="edit-address" name="address" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                         <option value="U" {% if student.address == "Urban" %}selected{% endif %}>Urban</option>
                         <option value="R" {% if student.address == "Rural" %}selected{% endif %}>Rural</option>
                     </select>
                 </div>
                 <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Failures</label>
-                    <input type="number" name="failures" value="{{ student.failures }}" min="0" max="10" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                    <label for="edit-failures" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Failures</label>
+                    <input id="edit-failures" type="number" name="failures" value="{{ student.failures }}" min="0" max="10" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                 </div>
                 <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Activities</label>
-                    <select name="activities" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                    <label for="edit-activities" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Activities</label>
+                    <select id="edit-activities" name="activities" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                         <option value="yes" {% if student.activities == 1 %}selected{% endif %}>Yes</option>
                         <option value="no" {% if student.activities == 0 %}selected{% endif %}>No</option>
                     </select>
                 </div>
                 <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Health (1-5)</label>
-                    <input type="number" name="health" value="{{ student.health }}" min="1" max="5" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                    <label for="edit-health" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Health (1-5)</label>
+                    <input id="edit-health" type="number" name="health" value="{{ student.health }}" min="1" max="5" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                 </div>
                 <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Mother's Job</label>
-                    <input type="text" name="Mjob" value="{{ student.Mjob }}" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                    <label for="edit-Mjob" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Mother's Job</label>
+                    <select id="edit-Mjob" name="Mjob" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">{% for option in job_options %}<option value="{{ option }}" {% if student.Mjob == option %}selected{% endif %}>{{ option.replace("_", " ") | capitalize }}</option>{% endfor %}</select>
                 </div>
                 <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Father's Job</label>
-                    <input type="text" name="Fjob" value="{{ student.Fjob }}" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                    <label for="edit-Fjob" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Father's Job</label>
+                    <select id="edit-Fjob" name="Fjob" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">{% for option in job_options %}<option value="{{ option }}" {% if student.Fjob == option %}selected{% endif %}>{{ option.replace("_", " ") | capitalize }}</option>{% endfor %}</select>
                 </div>
                 <div>
-                    <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Guardian</label>
-                    <input type="text" name="guardian" value="{{ student.guardian }}" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                    <label for="edit-guardian" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Guardian</label>
+                    <select id="edit-guardian" name="guardian" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">{% for option in guardian_options %}<option value="{{ option }}" {% if student.guardian == option %}selected{% endif %}>{{ option.replace("_", " ") | capitalize }}</option>{% endfor %}</select>
                 </div>
             </div>
-            <p style="font-size:12px; color:var(--ink-muted); margin-bottom:14px;">This updates the master database only. The risk prediction will reflect this change the next time the lecturer re-uploads marks for this class.</p>
+            <p style="font-size:12px; color:var(--ink-muted); margin-bottom:14px;">Saving updates the master record and recalculates the lecturers' risk predictions for this student straight away.</p>
             <button type="submit" style="background:var(--ink); color:var(--card); border:none; padding:10px 24px; border-radius:8px; font-weight:600; cursor:pointer;">Save Changes</button>
         </form>
     </div>
     {% endif %}
 </div>
 
-<a href="/students?class={{ class_name.split('(')[0].strip() if is_admin else class_name }}" style="display:inline-block; margin-top:20px; color:var(--blue); text-decoration:none; font-weight:600; font-size:14px;">&larr; Back to Student Table</a>
+<a href="/students?class={{ class_name.split('(')[0].strip() if is_admin else class_name }}" style="display:inline-block; margin-top:20px; color:var(--blue); text-decoration:none; font-weight:600; font-size:14px;">&larr; Back to Students</a>
 {% endblock %}

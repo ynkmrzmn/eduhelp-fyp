@@ -10,6 +10,17 @@
         font-family: var(--sans); font-size: 13px; background: var(--card); color: var(--ink);
         min-width: 160px;
     }
+    /* Filters + "Clear filters" on one line: the dropdowns share the width, Year is
+       narrow (its values are short), Clear takes only what it needs. Wraps on small screens. */
+    .students-filters { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
+    .students-filters .filter-pill { flex: 1 1 0; min-width: 0; }
+    .students-filters .filter-year { flex: 0 0 104px; }
+    .students-filters .filter-clear { flex: 0 0 auto; }
+    @media (max-width: 900px) {
+        .students-filters { flex-wrap: wrap; }
+        .students-filters .filter-pill { flex: 1 1 140px; }
+        .students-filters .filter-year { flex: 0 0 104px; }
+    }
     .students-stat-strip { display: flex; flex-wrap: wrap; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 20px 0; }
     .students-stat-block { flex: 1; min-width: 160px; padding: 14px 28px; border-left: 1px solid var(--line); }
     .students-stat-block:first-child { border-left: none; }
@@ -33,11 +44,12 @@
     .sortable:hover { color: var(--blue); }
     .sort-arrow { font-size: 10px; opacity: 0.5; }
     .status-pill { font-size: 11px; padding: 3px 10px; border-radius: 4px; font-weight: 700; white-space: nowrap; }
-    .status-improved { background: #e5f7ef; color: #1e9e63; }
-    .status-stayed-at-risk { background: #fdeaea; color: #d1453b; }
-    .status-worsened { background: #fef0e0; color: #c98a1f; }
-    .status-awaiting-test-2 { background: #f0f0f0; color: var(--ink-muted); }
-    .status-on-track { background: #eaf1fb; color: #2f5aa8; }
+    /* Theme tokens: pass WCAG AA contrast and follow dark mode */
+    .status-no-longer-at-risk { background: var(--green-tint); color: var(--green); }
+    .status-still-at-risk { background: var(--red-tint); color: var(--red); }
+    .status-newly-at-risk { background: var(--amber-tint); color: var(--amber); }
+    .status-awaiting-test-2 { background: var(--bg); color: var(--ink-muted); border: 1px solid var(--line); }
+    .status-on-track { background: var(--blue-tint); color: var(--blue); }
 
     .pagination-row { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; font-size: 13px; color: var(--ink-muted); flex-wrap: wrap; gap: 10px; }
     .page-btn {
@@ -54,36 +66,36 @@
 </p>
 
 <form method="GET" action="/students" id="filterForm">
-    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:14px;">
-        <select name="class" id="classFilterSelect" onchange="handleClassChange(this)" class="filter-pill">
+    <div class="students-filters">
+        <select aria-label="Filter by class" name="class" id="classFilterSelect" onchange="handleClassChange(this)" class="filter-pill">
             <option value="all" {% if selected_class == "all" %}selected{% endif %}>All Classes</option>
             {% for class_name in class_names %}
             <option value="{{ class_name }}" {% if selected_class == class_name %}selected{% endif %}>{{ class_name.split('(')[0].strip() }}</option>
             {% endfor %}
         </select>
 
-        <select name="year" id="yearFilterSelect" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+        <select aria-label="Filter by year" name="year" id="yearFilterSelect" onchange="document.getElementById('filterForm').submit()" class="filter-pill filter-year">
             <option value="all" {% if selected_year == "all" %}selected{% endif %}>All Years</option>
             {% for year in available_years %}
             <option value="{{ year }}" {% if selected_year == year %}selected{% endif %}>{{ year }}</option>
             {% endfor %}
         </select>
 
-        <select name="semester" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+        <select aria-label="Filter by semester" name="semester" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
             <option value="all" {% if selected_semester == "all" %}selected{% endif %}>All Semesters</option>
             {% for sem in available_semesters %}
             <option value="{{ sem }}" {% if selected_semester == sem %}selected{% endif %}>{{ sem }}</option>
             {% endfor %}
         </select>
 
-        <select name="subject" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+        <select aria-label="Filter by subject" name="subject" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
             <option value="all" {% if selected_subject == "all" %}selected{% endif %}>All Subjects</option>
             {% for subj in available_subjects %}
             <option value="{{ subj }}" {% if selected_subject == subj %}selected{% endif %}>{{ subj }}</option>
             {% endfor %}
         </select>
 
-        <select name="tier" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+        <select aria-label="Filter by risk tier" name="tier" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
             <option value="" {% if selected_tier == "" %}selected{% endif %}>All Risk Tiers</option>
             <option value="Low" {% if selected_tier == "Low" %}selected{% endif %}>Low Risk</option>
             <option value="Medium" {% if selected_tier == "Medium" %}selected{% endif %}>Medium Risk</option>
@@ -91,26 +103,45 @@
             <option value="High" {% if selected_tier == "High" %}selected{% endif %}>High Risk</option>
         </select>
 
-        <select name="status" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
+        <select aria-label="Filter by status" name="status" onchange="document.getElementById('filterForm').submit()" class="filter-pill">
             <option value="" {% if selected_status == "" %}selected{% endif %}>All Statuses</option>
-            <option value="Improved" {% if selected_status == "Improved" %}selected{% endif %}>Improved</option>
-            <option value="Stayed At Risk" {% if selected_status == "Stayed At Risk" %}selected{% endif %}>Stayed At Risk</option>
-            <option value="Worsened" {% if selected_status == "Worsened" %}selected{% endif %}>Worsened</option>
+            <option value="At Risk Now" {% if selected_status == "At Risk Now" %}selected{% endif %}>At Risk Now (all)</option>
+            <option value="Newly At Risk" {% if selected_status == "Newly At Risk" %}selected{% endif %}>Newly At Risk</option>
+            <option value="Still At Risk" {% if selected_status == "Still At Risk" %}selected{% endif %}>Still At Risk</option>
+            <option value="No Longer At Risk" {% if selected_status == "No Longer At Risk" %}selected{% endif %}>No Longer At Risk</option>
             <option value="Awaiting Test 2" {% if selected_status == "Awaiting Test 2" %}selected{% endif %}>Awaiting Test 2</option>
             <option value="On Track" {% if selected_status == "On Track" %}selected{% endif %}>On Track</option>
         </select>
 
         {% if selected_class != "all" or selected_year != "all" or selected_semester != "all" or selected_subject != "all" or selected_tier != "" or selected_status != "" or search_query %}
-        <a href="/students" class="filter-pill" style="color:var(--ink-muted); border-style:dashed; text-decoration:none; display:flex; align-items:center; justify-content:center; white-space:nowrap;">Clear filters ✕</a>
+        <a href="/students" class="filter-pill filter-clear" style="color:var(--ink-muted); border-style:dashed; text-decoration:none; display:flex; align-items:center; justify-content:center; white-space:nowrap;">Clear filters ✕</a>
         {% endif %}
     </div>
 
     <div style="position:relative; margin-bottom:20px;">
-        <img src="{{ url_for('static', filename='icons/search-icon.svg') }}" width="14" style="position:absolute; left:16px; top:50%; transform:translateY(-50%);">
-        <input type="text" name="search" value="{{ search_query }}" placeholder="Search by student ID..." class="filter-pill" style="width:100%; padding-left:38px;">
+        <img src="{{ url_for('static', filename='icons/search-icon.svg') }}" width="14" style="position:absolute; left:16px; top:50%; transform:translateY(-50%);" alt="">
+        <input aria-label="Search by student ID..." type="text" name="search" value="{{ search_query }}" placeholder="Search by student ID..." class="filter-pill" style="width:100%; padding-left:38px;">
     </div>
     <input type="hidden" name="per_page" value="{{ per_page }}">
 </form>
+
+<details id="statusGlossary" style="background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 18px; margin:0 0 20px; font-size:13px; color:var(--ink-muted);">
+    <summary style="cursor:pointer; font-weight:600; color:var(--ink);">Glossary: what each Status means</summary>
+    <p style="margin:12px 0 0; line-height:1.6;">Status says whether a student is High risk for the final exam (once Test 2 is in), and whether the early warning had already flagged them.</p>
+    <dl style="margin:10px 0 0; line-height:1.6; display:grid; grid-template-columns:minmax(120px, max-content) 1fr; gap:6px 16px;">
+        <dt><span class="status-pill status-newly-at-risk">Newly At Risk</span></dt>
+        <dd style="margin:0;">Not flagged before Test 2, but High risk for the final exam. Worth a check-in.</dd>
+        <dt><span class="status-pill status-still-at-risk">Still At Risk</span></dt>
+        <dd style="margin:0;">High before Test 2, and High risk for the final exam.</dd>
+        <dt><span class="status-pill status-no-longer-at-risk">No Longer At Risk</span></dt>
+        <dd style="margin:0;">Flagged High before Test 2, but not High for the final exam.</dd>
+        <dt><span class="status-pill status-awaiting-test-2">Awaiting Test 2</span></dt>
+        <dd style="margin:0;">Flagged High risk, but Test 2 hasn't been entered yet.</dd>
+        <dt><span class="status-pill status-on-track">On Track</span></dt>
+        <dd style="margin:0;">Not High risk before Test 2 or for the final exam.</dd>
+    </dl>
+    <p style="margin:10px 0 0; line-height:1.6;"><strong style="color:var(--ink);">Early warning</strong> is the chance of scoring below 10/20 on Test 2, predicted before Test 2 and kept as the starting point. <strong style="color:var(--ink);">Final exam</strong> is the chance of failing the final exam, predicted once Test 2 is uploaded ("—" until then). The status compares the two: for example, 41% High early and 33% Medium for the final exam is "No Longer At Risk". Each model has its own High cut-off. In the data the models were trained on, failing the final exam is about twice as common as failing Test 2, so more students are High for the final exam; "Newly At Risk" doesn't mean the student got worse. If the final-exam model isn't available, "at risk" means Test 2 itself is below 10/20.</p>
+</details>
 
 <div class="students-stat-strip">
     <div class="students-stat-block">
@@ -119,12 +150,17 @@
         <div class="students-stat-sub">{{ low_risk_percentage }}%</div>
     </div>
     <div class="students-stat-block" style="background:var(--red-tint);">
-        <div class="students-stat-label" style="color:var(--red);">High Risk (all semesters)</div>
+        <div class="students-stat-label" style="color:var(--red);">High risk (early warning, all semesters)</div>
         <div class="students-stat-num" style="color:var(--red);">{{ at_risk_count }}</div>
-        <div class="students-stat-sub" style="color:var(--red);">{{ at_risk_percentage }}%</div>
+        <div class="students-stat-sub" style="color:var(--red);">{{ at_risk_percentage }}%, flagged before Test 2</div>
+    </div>
+    <div class="students-stat-block" style="background:var(--red-tint);">
+        <div class="students-stat-label" style="color:var(--red);">At risk now (all semesters)</div>
+        <div class="students-stat-num" style="color:var(--red);">{{ at_risk_now_count }}</div>
+        <div class="students-stat-sub" style="color:var(--red);">{{ at_risk_now_percentage }}%, the group Notify emails</div>
     </div>
     <div class="students-stat-block">
-        <div class="students-stat-label">Average Risk Probability</div>
+        <div class="students-stat-label">Average Early-warning Risk</div>
         <div class="students-stat-num">{{ avg_risk_probability }}%</div>
     </div>
 </div>
@@ -145,12 +181,13 @@
     <table class="students-table">
         <thead>
 <tr>
-    <th>Student ID</th>
-    <th>Class</th>
-    <th class="sortable" data-sort="absences">Absences <span class="sort-arrow">⇅</span></th>
-    <th class="sortable" data-sort="risk_probability">Risk <span class="sort-arrow">⇅</span></th>
-    <th>Notified</th>
-    <th>Status</th>
+    <th scope="col">Student ID</th>
+    <th scope="col">Class</th>
+    <th scope="col" class="sortable" data-sort="absences">Absences <span class="sort-arrow">⇅</span></th>
+    <th scope="col" class="sortable" data-sort="risk_probability" title="Predicted before Test 2; kept as the starting point">Early warning <span class="sort-arrow">⇅</span></th>
+    <th scope="col" class="sortable" data-sort="final_risk_probability" title="Predicted once Test 2 is in">Final exam <span class="sort-arrow">⇅</span></th>
+    <th scope="col">Notified</th>
+    <th scope="col">Status</th>
 </tr>
         </thead>
         <tbody>
@@ -166,6 +203,17 @@
             <span class="tier-pill {% if student.risk_tier == 'Low' %}tier-low{% elif student.risk_tier == 'Medium' %}tier-avg{% else %}tier-high{% endif %}">{{ student.risk_tier }}</span>
         </div>
     </td>
+    {% if student.final_risk_probability is not none %}
+    <td data-value="{{ student.final_risk_probability }}">
+        <div style="display:flex; align-items:center; gap:10px;">
+            <span class="prob-bar-track"><span class="prob-bar-fill" data-pct="{{ (student.final_risk_probability * 100) | round | int }}" data-color="{% if student.final_risk_tier == 'Low' %}#1e9e63{% elif student.final_risk_tier == 'Medium' %}#d4a017{% else %}#d1453b{% endif %}"></span></span>
+            <span>{{ "%.0f"|format(student.final_risk_probability * 100) }}%</span>
+            <span class="tier-pill {% if student.final_risk_tier == 'Low' %}tier-low{% elif student.final_risk_tier == 'Medium' %}tier-avg{% else %}tier-high{% endif %}">{{ student.final_risk_tier }}</span>
+        </div>
+    </td>
+    {% else %}
+    <td data-value="-1" style="color:var(--ink-muted);" title="Test 2 not uploaded yet">—</td>
+    {% endif %}
     <td>{{ "Yes" if student.notified else "No" }}</td>
     <td><span class="status-pill status-{{ student.status | lower | replace(' ', '-') }}">{{ student.status }}</span></td>
 </tr>

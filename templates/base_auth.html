@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <title>{% block title %}EduHelp{% endblock %}</title>
     <meta name="csrf-token" content="{{ csrf_token() }}">
@@ -73,8 +73,9 @@
             display: flex; justify-content: space-between; align-items: center;
             font-size: 13px; margin-bottom: 20px;
         }
+        .form-row { gap: 12px; }
         .form-row label { display: flex; align-items: center; gap: 6px; color: var(--ink-muted); }
-        .form-row a { color: var(--blue); font-weight: 600; text-decoration: none; }
+        .form-row a { color: var(--blue); font-weight: 600; text-decoration: none; white-space: nowrap; }
         .auth-link { font-family: var(--serif); color: var(--blue); font-weight: 600; text-decoration: none; }
         .auth-link:hover { text-decoration: underline; }
 
@@ -86,6 +87,8 @@
             transition: background 0.2s ease;
         }
         button:hover, .btn:hover { background: #33302a; }
+        /* A link styled as a button: centre its text like a real button */
+        a.btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
 
         .auth-footer { margin-top: 22px; font-size: 14px; color: var(--ink-muted); }
         .auth-footer a { color: var(--blue); font-weight: 600; text-decoration: none; }
@@ -108,11 +111,11 @@
             .flash-title-success { margin-top: 0; font-family: var(--serif); font-size: 20px; font-weight: 600; color: #1e9e63; }
             .flash-title-error { margin-top: 0; font-family: var(--serif); font-size: 20px; font-weight: 600; color: var(--red); display: flex; align-items: center; gap: 8px; }
         </style>
-        <div id="flashModal" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); display:flex; align-items:center; justify-content:center; z-index:100;">
-            <div style="background:var(--card); border:1px solid var(--line); border-radius:14px; padding:28px; max-width:380px; width:90%; color:var(--ink);">
+        <div id="flashModal" data-modal style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); display:flex; align-items:center; justify-content:center; z-index:100;">
+            <div role="alertdialog" aria-modal="true" aria-label="Message" style="background:var(--card); border:1px solid var(--line); border-radius:14px; padding:28px; max-width:380px; width:90%; color:var(--ink);">
                 {% for category, message in messages %}
         <h3 class="{{ 'flash-title-success' if category == 'success' else 'flash-title-error' }}">
-                    {% if category == 'success' %}✓ Success{% else %}<img src="{{ url_for('static', filename='icons/danger-icon.svg') }}" width="20" style="vertical-align:middle; margin-right:4px;"> Error{% endif %}
+                    {% if category == 'success' %}✓ Success{% else %}<img src="{{ url_for('static', filename='icons/danger-icon.svg') }}" width="20" style="vertical-align:middle; margin-right:4px;" alt=""> Error{% endif %}
         </h3>
                 <div style="background:{{ 'var(--red-tint)' if category != 'success' else 'transparent' }}; padding:{{ '12px 14px' if category != 'success' else '0' }}; border-radius:8px; margin-bottom:22px;">
                     {% if "not yet registered" in message %}
@@ -129,11 +132,11 @@
     {% endwith %}
 
 
-    <div class="auth-wrapper">
+    <main class="auth-wrapper">
         <div class="auth-box">
             {% block content %}{% endblock %}
         </div>
-    </div>
+    </main>
 
     <script>
         (function () {
@@ -147,5 +150,41 @@
             });
         })();
     </script>
+<script>
+    // Expand/collapse a section and tell screen readers whether it's open.
+    function toggleSection(button, id) {
+        var el = document.getElementById(id);
+        var open = el.style.display === "none";
+        el.style.display = open ? "block" : "none";
+        button.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+
+    // Modals: move focus into a dialog when it opens, return it to where it was when
+    // it closes, and let Escape close whichever one is open.
+    (function () {
+        var lastFocus = null;
+        function isOpen(m) { return m.style.display !== "none"; }
+        function focusFirst(m) {
+            var target = m.querySelector("button, [href], input:not([type=hidden]), select, textarea");
+            if (target) target.focus();
+        }
+        document.querySelectorAll("[data-modal]").forEach(function (m) {
+            var wasOpen = isOpen(m);
+            if (wasOpen) focusFirst(m);  // e.g. the message popup shown on page load
+            new MutationObserver(function () {
+                var nowOpen = isOpen(m);
+                if (nowOpen && !wasOpen) { lastFocus = document.activeElement; focusFirst(m); }
+                if (!nowOpen && wasOpen && lastFocus) { lastFocus.focus(); lastFocus = null; }
+                wasOpen = nowOpen;
+            }).observe(m, { attributes: true, attributeFilter: ["style"] });
+        });
+        document.addEventListener("keydown", function (e) {
+            if (e.key !== "Escape") return;
+            document.querySelectorAll("[data-modal]").forEach(function (m) {
+                if (isOpen(m)) m.style.display = "none";
+            });
+        });
+    })();
+</script>
 </body>
 </html>

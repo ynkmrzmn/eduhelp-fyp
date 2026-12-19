@@ -4,3 +4,9 @@ __pycache__/
 .env
 .pytest_cache/
 classes_store.pkl
+logs/
+
+# Student data never goes into git (PDPA): class files from admins and lecturers
+data/admin/
+data/lecturer/
+*.pkl

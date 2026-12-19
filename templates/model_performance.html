@@ -4,71 +4,72 @@
 
 {% block content %}
 <style>
-    .mp-stat-strip { display: flex; flex-wrap: wrap; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 28px 0; }
+    .mp-stat-strip { display: flex; flex-wrap: wrap; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 20px 0 28px; }
     .mp-stat-block { flex: 1; min-width: 140px; padding: 18px 26px; border-left: 1px solid var(--line); }
     .mp-stat-block:first-child { border-left: none; }
     .mp-stat-num { font-family: var(--serif); font-size: 28px; font-weight: 600; color: var(--ink); }
     .mp-stat-label { font-size: 11px; color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.04em; margin-top: 4px; }
+    .mp-stat-range { font-size: 12px; color: var(--ink-muted); margin-top: 4px; }
 
     .mp-section { margin-top: 36px; padding-top: 28px; border-top: 1px solid var(--line); }
-    .mp-section:first-of-type { margin-top: 0; padding-top: 0; border-top: none; }
+    .mp-model-title { font-family: var(--serif); font-size: 24px; font-weight: 400; margin: 0 0 4px; }
+    .mp-cm-grid { display: grid; grid-template-columns: 2fr 1.2fr; gap: 30px; align-items: start; }
+    @media (max-width: 760px) { .mp-cm-grid { grid-template-columns: 1fr; } }
 </style>
 
-<div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:15px;">
-    <div>
-        <h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">Model Performance</h1>
-        <p style="color:var(--ink-muted); font-size:14px; margin:0;">The prediction model was evaluated on a hold-out test set of {{ metrics.test_set_size }} students.</p>
-    </div>
-    <div style="background:#e5f7ef; color:#1e9e63; padding:8px 16px; font-size:13px; font-weight:600;">
-        ● Model Status: Completed
-    </div>
-</div>
+{% macro model_report(m, name, predicts, factors) %}
+<section class="mp-section" aria-labelledby="mp-{{ name|lower|replace(' ', '-') }}">
+    <h2 class="mp-model-title" id="mp-{{ name|lower|replace(' ', '-') }}">{{ name }} model</h2>
+    <p style="color:var(--ink-muted); font-size:14px; margin:0;">{{ predicts }} Tested on {{ m.test_set_size }} students it never saw during training.</p>
 
-<div class="mp-stat-strip">
-    <div class="mp-stat-block">
-        <div class="mp-stat-num">{{ metrics.accuracy }}%</div>
-        <div class="mp-stat-label">Accuracy</div>
+    <div class="mp-stat-strip">
+        <div class="mp-stat-block">
+            <div class="mp-stat-num">{{ m.accuracy }}%</div>
+            <div class="mp-stat-label">Accuracy</div>
+        </div>
+        <div class="mp-stat-block">
+            <div class="mp-stat-num">{{ m.precision }}%</div>
+            <div class="mp-stat-label">Precision</div>
+            {% if m.precision_range %}<div class="mp-stat-range">likely {{ m.precision_range[0] }}–{{ m.precision_range[1] }}%</div>{% endif %}
+        </div>
+        <div class="mp-stat-block">
+            <div class="mp-stat-num">{{ m.recall }}%</div>
+            <div class="mp-stat-label">Recall</div>
+            {% if m.recall_range %}<div class="mp-stat-range">likely {{ m.recall_range[0] }}–{{ m.recall_range[1] }}%</div>{% endif %}
+        </div>
+        <div class="mp-stat-block">
+            <div class="mp-stat-num">{{ m.f1_score }}%</div>
+            <div class="mp-stat-label">F1-Score</div>
+        </div>
+        <div class="mp-stat-block">
+            <div class="mp-stat-num">{{ m.roc_auc }}%</div>
+            <div class="mp-stat-label">ROC-AUC</div>
+        </div>
     </div>
-    <div class="mp-stat-block">
-        <div class="mp-stat-num">{{ metrics.precision }}%</div>
-        <div class="mp-stat-label">Precision</div>
-    </div>
-    <div class="mp-stat-block">
-        <div class="mp-stat-num">{{ metrics.recall }}%</div>
-        <div class="mp-stat-label">Recall</div>
-    </div>
-    <div class="mp-stat-block">
-        <div class="mp-stat-num">{{ metrics.f1_score }}%</div>
-        <div class="mp-stat-label">F1-Score</div>
-    </div>
-    <div class="mp-stat-block">
-        <div class="mp-stat-num">{{ metrics.roc_auc }}%</div>
-        <div class="mp-stat-label">ROC-AUC</div>
-    </div>
-</div>
 
-<div class="mp-section">
+    {% set cm = m.confusion_matrix %}
+    {% set positives = cm.true_positive + cm.false_negative %}
     <div class="section-title">Confusion Matrix</div>
-    <div class="section-sub">Shows how well the model predicts each class.</div>
+    <div class="section-sub">What the model predicted vs what actually happened, for the {{ m.test_set_size }} test students.</div>
     <hr style="border:none; border-top:1px solid var(--line); margin:20px 0;">
 
-    <div style="display:grid; grid-template-columns:2fr 1.2fr; gap:30px; align-items:start;">
+    <div class="mp-cm-grid">
         <div>
             <table style="width:100%; border-collapse:separate; border-spacing:8px; text-align:center;">
                 <tr>
                     <td></td>
-                    <td style="font-size:13px; color:var(--ink-muted); font-weight:600; padding-bottom:10px;">Predicted Not At-Risk</td>
-                    <td style="font-size:13px; color:var(--ink-muted); font-weight:600; padding-bottom:10px;">Predicted At-Risk</td>
-                </tr>
-                <tr style="border-bottom:1px solid var(--line);">
-                    <td style="font-size:13px; color:var(--ink-muted); font-weight:600; text-align:right; padding-right:10px;">Actually At-Risk</td>
-<td style="background:#fdeaea; color:#1f1d1a; padding:30px; font-family:var(--serif); font-weight:600; font-size:28px; border-bottom:8px solid var(--bg);">{{ metrics.confusion_matrix.false_negative }}</td>
-<td style="background:#e5f7ef; color:#1f1d1a; padding:30px; font-family:var(--serif); font-weight:600; font-size:28px; border-bottom:8px solid var(--bg);">{{ metrics.confusion_matrix.true_positive }}</td>
+                    <th scope="col" style="font-size:13px; color:var(--ink-muted); font-weight:600; padding-bottom:10px;">Predicted Not At-Risk</th>
+                    <th scope="col" style="font-size:13px; color:var(--ink-muted); font-weight:600; padding-bottom:10px;">Predicted At-Risk</th>
                 </tr>
                 <tr>
-                    <td style="font-size:13px; color:var(--ink-muted); font-weight:600; text-align:right; padding-right:10px;">Actually Not At-Risk</td>
-<td style="background:#e5f7ef; color:#1f1d1a; padding:30px; font-family:var(--serif); font-weight:600; font-size:28px;">{{ metrics.confusion_matrix.true_negative }}</td>
-<td style="background:#fdf3e0; color:#1f1d1a; padding:30px; font-family:var(--serif); font-weight:600; font-size:28px;">{{ metrics.confusion_matrix.false_positive }}</td>
+                    <th scope="row" style="font-size:13px; color:var(--ink-muted); font-weight:600; text-align:right; padding-right:10px;">Actually At-Risk</th>
+                    <td style="background:#fdeaea; color:#1f1d1a; padding:30px; font-family:var(--serif); font-weight:600; font-size:28px;">{{ cm.false_negative }}</td>
+                    <td style="background:#e5f7ef; color:#1f1d1a; padding:30px; font-family:var(--serif); font-weight:600; font-size:28px;">{{ cm.true_positive }}</td>
+                </tr>
+                <tr>
+                    <th scope="row" style="font-size:13px; color:var(--ink-muted); font-weight:600; text-align:right; padding-right:10px;">Actually Not At-Risk</th>
+                    <td style="background:#e5f7ef; color:#1f1d1a; padding:30px; font-family:var(--serif); font-weight:600; font-size:28px;">{{ cm.true_negative }}</td>
+                    <td style="background:#fdf3e0; color:#1f1d1a; padding:30px; font-family:var(--serif); font-weight:600; font-size:28px;">{{ cm.false_positive }}</td>
                 </tr>
             </table>
         </div>
@@ -76,69 +77,99 @@
         <div style="background:var(--bg); padding:20px; border:1px solid var(--line);">
             <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
                 <span style="width:10px; height:10px; border-radius:50%; background:#1e9e63; display:inline-block;"></span>
-                <span style="font-size:13px; flex:1;">True Negative (Not At-Risk)</span>
-                <strong>{{ metrics.confusion_matrix.true_negative }}</strong>
+                <span style="font-size:13px; flex:1;">Correctly cleared (true negative)</span>
+                <strong>{{ cm.true_negative }}</strong>
             </div>
             <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
                 <span style="width:10px; height:10px; border-radius:50%; background:#e0a339; display:inline-block;"></span>
-                <span style="font-size:13px; flex:1;">False Positive (At-Risk)</span>
-                <strong>{{ metrics.confusion_matrix.false_positive }}</strong>
+                <span style="font-size:13px; flex:1;">False alarm (false positive)</span>
+                <strong>{{ cm.false_positive }}</strong>
             </div>
             <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
                 <span style="width:10px; height:10px; border-radius:50%; background:#d1453b; display:inline-block;"></span>
-                <span style="font-size:13px; flex:1;">False Negative (At-Risk)</span>
-                <strong>{{ metrics.confusion_matrix.false_negative }}</strong>
+                <span style="font-size:13px; flex:1;">Missed at-risk student (false negative)</span>
+                <strong>{{ cm.false_negative }}</strong>
             </div>
             <div style="display:flex; align-items:center; gap:10px;">
                 <span style="width:10px; height:10px; border-radius:50%; background:#1e9e63; display:inline-block;"></span>
-                <span style="font-size:13px; flex:1;">True Positive (At-Risk)</span>
-                <strong>{{ metrics.confusion_matrix.true_positive }}</strong>
+                <span style="font-size:13px; flex:1;">Correctly flagged (true positive)</span>
+                <strong>{{ cm.true_positive }}</strong>
             </div>
         </div>
     </div>
 
-    <div style="background:var(--blue-tint); padding:16px 20px; margin-top:24px; font-size:13px;">
-        <div style="color:#1e9e63; margin-bottom:6px;"><strong>Green</strong> = correct predictions.</div>
-        <div style="color:#b5651d; margin-bottom:6px;"><strong>Orange</strong> = false alarms (false positives).</div>
-        <div style="color:#d1453b;"><strong>Red</strong> = missed At-Risk students (false negatives) - the costliest error for an early-warning system.</div>
+    <div class="section-title" style="margin-top:28px;">Key Takeaways</div>
+    <ul style="padding-left:18px; font-size:13px; color:var(--ink-muted); line-height:1.8; margin-top:12px;">
+        <li><strong>Catches most at-risk students:</strong> {{ cm.true_positive }} of {{ positives }} (recall {{ m.recall }}%), missing {{ cm.false_negative }}.</li>
+        <li><strong>At the cost of false alarms:</strong> {{ cm.false_positive }} students flagged who were fine (precision {{ m.precision }}%).</li>
+        {% if m.threshold %}
+        <li><strong>On purpose:</strong> a student is flagged High at {{ "%.0f"|format(m.threshold * 100) }}% or above, a low cut-off chosen so fewer struggling students are missed.</li>
+        {% endif %}
+        {% if factors|length >= 2 %}
+        <li><strong>Relies mostly on two marks:</strong> {{ factors[0].name }} ({{ factors[0].importance }}%) and {{ factors[1].name }} ({{ factors[1].importance }}%), {{ "%.0f"|format(factors[0].importance + factors[1].importance) }}% of its weight together. Background factors add little.</li>
+        {% endif %}
+        <li><strong>Ranks students well</strong> (ROC-AUC {{ m.roc_auc }}%): at-risk students usually get higher scores than students doing fine.</li>
+        {% if positives %}
+        <li><strong>Small test set:</strong> only {{ positives }} test students were truly at risk, so each miss moves recall by about {{ "%.0f"|format(100 / positives) }} points. The "likely" ranges under Precision and Recall show where the true figure probably lies (95% confidence).</li>
+        {% endif %}
+    </ul>
+</section>
+{% endmacro %}
+
+<div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:15px;">
+    <div>
+        <h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">Model Performance</h1>
+        <p style="color:var(--ink-muted); font-size:14px; margin:0;">EduHelp uses two models: the early-warning model before Test 2, and the final-exam model once Test 2 is in.</p>
+    </div>
+    <div style="background:var(--amber-tint); color:var(--amber); padding:8px 16px; font-size:13px; font-weight:600;">
+        ⚠ Not yet validated on local students
     </div>
 </div>
 
-<div class="mp-section">
-    <div style="display:grid; grid-template-columns:1fr 1fr; gap:40px;">
-        <div style="border-right:1px solid var(--line); padding-right:40px;">
-            <div class="section-title">Key Takeaways</div>
-            <ul style="padding-left:18px; font-size:13px; color:var(--ink-muted); line-height:1.8; margin-top:12px;">
-                <li>The model ranks students well (ROC-AUC {{ metrics.roc_auc }}%): it usually gives at-risk students a higher risk score than students who are doing fine.</li>
-                {% if metrics.threshold %}
-                <li>A student is flagged At-Risk when their predicted probability is {{ "%.2f"|format(metrics.threshold) }} or higher. This cut-off was chosen to favour catching at-risk students over avoiding false alarms.</li>
-                {% endif %}
-                <li>It catches {{ metrics.confusion_matrix.true_positive }} of {{ metrics.confusion_matrix.true_positive + metrics.confusion_matrix.false_negative }} truly at-risk students (recall {{ metrics.recall }}%) and misses {{ metrics.confusion_matrix.false_negative }}.</li>
-                <li>The trade-off is {{ metrics.confusion_matrix.false_positive }} false alarms (precision {{ metrics.precision }}%), which is why accuracy ({{ metrics.accuracy }}%) is lower than a model that flags fewer students.</li>
-            </ul>
-        </div>
+<div style="background:var(--blue-tint); padding:16px 20px; margin-top:24px; font-size:13px;">
+    <div style="color:var(--green); margin-bottom:6px;"><strong>Green</strong> = correct.</div>
+    <div style="color:var(--amber); margin-bottom:6px;"><strong>Orange</strong> = false alarm.</div>
+    <div style="color:var(--red);"><strong>Red</strong> = missed at-risk student, the costliest error for a warning system.</div>
+</div>
 
+{{ model_report(metrics, "Early-warning", "Chance of scoring below 10/20 on Test 2, before Test 2 is sat. Trained on real outcomes: in the training data, Test 2 is the students' actual end-of-year grade.", early_factors) }}
+
+{% if final_metrics %}
+{{ model_report(final_metrics, "Final-exam", "Chance of scoring below 10/20 on the final exam, once Test 2 is in. Trained on a simulated final-exam score (see Scope & Limitations), so these figures show how well it learned that simulation, not real exams.", final_factors) }}
+{% else %}
+<section class="mp-section">
+    <h2 class="mp-model-title">Final-exam model</h2>
+    <p style="color:var(--ink-muted); font-size:14px; margin:0;">Not loaded, so there are no final-exam predictions and no figures to show. Ask the system administrator to restore the final-exam model files.</p>
+</section>
+{% endif %}
+
+<section class="mp-section">
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:40px;">
+        {% if final_metrics %}
+        {% set early_pos = metrics.confusion_matrix.true_positive + metrics.confusion_matrix.false_negative %}
+        {% set final_pos = final_metrics.confusion_matrix.true_positive + final_metrics.confusion_matrix.false_negative %}
         <div>
-            <div class="section-title">Next Steps</div>
+            <div class="section-title">Why the two models flag different numbers</div>
+            <p style="font-size:13px; color:var(--ink-muted); line-height:1.7; margin-top:12px;">
+                In the test data, {{ "%.0f"|format(100 * early_pos / metrics.test_set_size) }}% of students failed Test 2, but {{ "%.0f"|format(100 * final_pos / final_metrics.test_set_size) }}% failed the simulated final exam, so the final-exam model puts more students in High.
+                That's why a student's Status says where they stand for the final exam (e.g. <strong>Newly At Risk</strong>) rather than whether they "got worse".
+            </p>
+        </div>
+        {% endif %}
+        <div>
+            <div class="section-title">What This Means</div>
             <ul style="padding-left:18px; font-size:13px; color:var(--ink-muted); line-height:1.8; margin-top:12px;">
-                <li>Review the {{ metrics.confusion_matrix.false_negative }} missed at-risk students to see what the model overlooks.</li>
-                <li>Treat a flag as a prompt for a teacher check-in, not a final judgement, since {{ metrics.confusion_matrix.false_positive }} students in the test set were flagged unnecessarily.</li>
-                <li>Validate the dataset and monitor for potential data issues.</li>
-                <li>Retrain with more data (if available). A better-ranking model is the only way to reduce false alarms and missed students together, because the threshold only trades one for the other.</li>
+                <li>Treat a flag as a reason to check in, not a verdict: some flagged students will turn out fine.</li>
+                <li>Validate on local students before basing real decisions on it.</li>
+                <li>To cut false alarms <em>and</em> misses together, retrain with more data. Moving the cut-off only trades one for the other.</li>
             </ul>
-
-            <div class="section" style="margin-top:28px;">
-                <div class="section-title">Scope &amp; Limitations</div>
-                <div class="section-sub">Important context for interpreting these results.</div>
-                    <p style="font-size:13px; color:var(--ink-muted); line-height:1.6;">
-            This model was trained on the UCI Student Performance dataset (Portuguese secondary school students) as a proof-of-concept. 
-            The feature structure (Quiz/Lab-Tuto/Assignment/Test 1, demographic and behavioural attributes) was adapted for this system, but the model
-            has not yet been validated on local student data. Performance figures above reflect the training dataset's hold-out test set, 
-            not real-world deployment accuracy for your specific student population. Retraining and validation with local data is 
-            recommended before using this system for real academic decisions.
-    </p>
-    </div>
+        </div>
+        <div>
+            <div class="section-title">Scope &amp; Limitations</div>
+            <p style="font-size:13px; color:var(--ink-muted); line-height:1.6; margin-top:12px;">
+                Both models were trained on the UCI Student Performance dataset (649 Portuguese secondary-school students). Quiz, Test 1 and Test 2 are the dataset's real grades. Lab/Tuto, Assignment and the final-exam score were simulated, and absences, health and failures adjusted, to match this system's assessment structure. These figures come from that data's test set, not from local students.
+            </p>
         </div>
     </div>
-</div>
+</section>
 {% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base_auth.html" %}
+
+{% block title %}Unlock Sign-in - EduHelp{% endblock %}
+
+{% block content %}
+    <h1>Locked Out?</h1>
+    <p class="auth-subtitle">Enter your registered email. If your account is locked, we'll email you a link that lets this browser sign in again.</p>
+
+    <form method="POST" action="/request-unlock">
+        <label class="field-label" for="unlockEmail">Email</label>
+        <div class="input-icon-wrap">
+            <span><img src="{{ url_for('static', filename='icons/email-icon.svg') }}" width="16" alt=""></span>
+            <input type="email" name="email" id="unlockEmail" placeholder="Email" required autocomplete="username">
+        </div>
+
+        <button type="submit">Email Me an Unlock Link</button>
+    </form>
+
+    <p class="auth-footer">Not locked out? <a href="/login">Sign in</a></p>
+{% endblock %}

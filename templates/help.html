@@ -5,8 +5,10 @@
 {% block content %}
 <style>
     .faq-list { max-width: 720px; }
+    .faq-section { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-muted); margin: 32px 0 8px 16px; }
+    .faq-section:first-child { margin-top: 0; }
     .faq-item { border-bottom: 1px solid var(--line); }
-    .faq-item:first-child { border-top: 1px solid var(--line); }
+    .faq-section + .faq-item { border-top: 1px solid var(--line); }
     .faq-question {
         display: flex; justify-content: space-between; align-items: center;
         width: 100%; background: var(--bg) !important; border: none; cursor: pointer;
@@ -21,203 +23,149 @@
     .faq-answer p { margin: 12px 4px 18px; font-size: 14px; line-height: 1.6; color: var(--ink-muted); }
 </style>
 
+{% macro faq(question) %}
+    <div class="faq-item">
+        <button type="button" class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+            {{ question }}
+            <span class="faq-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+        </button>
+        <div class="faq-answer">
+            <p>{{ caller() }}</p>
+        </div>
+    </div>
+{% endmacro %}
+
 <h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">Help Center</h1>
-<p style="color:var(--ink-muted); font-size:14px; margin:0 0 20px;">Answers to common questions about using EduHelp.</p>
+<p style="color:var(--ink-muted); font-size:14px; margin:0 0 24px;">Answers to common questions, grouped by task.</p>
 
 <div class="faq-list">
-    <div class="faq-item">
-        <button class="faq-question" onclick="toggleFaq(this)">
-            Who registers students, and who uploads marks?
-            <span class="faq-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </span>
-        </button>
-        <div class="faq-answer">
-            <p>The <strong>admin</strong> registers every student first &mdash; their class, demographic and contact details &mdash; from "Register Students" in the sidebar. Once a student is registered, a <strong>lecturer</strong> can then upload that class's marks from "Import Student Data"; this is what triggers the risk prediction. A student who's registered but has no marks uploaded yet shows up as "Pending."</p>
-        </div>
-    </div>
+{% if not is_admin %}
 
-    <div class="faq-item">
-        <button class="faq-question" onclick="toggleFaq(this)">
-            How do I register students? (Admin)
-            <span class="faq-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </span>
-        </button>
-        <div class="faq-answer">
-            <p>Go to "Register Students" in the sidebar, download the template, fill in each student's class name, demographic and contact details, then upload the Excel (.xlsx) file. This makes them visible straight away in the admin's Dashboard and All Students page &mdash; no risk prediction yet, since that only happens once a lecturer uploads marks for their class.</p>
-        </div>
-    </div>
+    <h2 class="faq-section">Getting started</h2>
 
-    <div class="faq-item">
-        <button class="faq-question" onclick="toggleFaq(this)">
-            How do I upload student marks? (Lecturer)
-            <span class="faq-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </span>
-        </button>
-        <div class="faq-answer">
-            <p>Go to "Import Student Data" in the sidebar, download the template, fill it in, then enter your class name and semester, confirm the consent checkbox, upload the Excel (.xlsx) file and click "Upload &amp; Analyze." Each student must already be registered by the admin first, or their row will be skipped.</p>
-        </div>
-    </div>
+    {% call faq("Who registers students, and who uploads marks?") %}
+    The <strong>admin</strong> registers every student (class, background and contact details). You then upload that class's marks, which creates the risk predictions. If a student is missing, ask the admin to register them first.
+    {% endcall %}
 
-    {% if not is_admin %}
-    <div class="faq-item">
-        <button class="faq-question" onclick="toggleFaq(this)">
-            What happens after I upload marks?
-            <span class="faq-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </span>
-        </button>
-        <div class="faq-answer">
-            <p>EduHelp validates, cleans and preprocesses the data, then predicts a risk probability for every student using a trained machine learning model.</p>
-        </div>
-    </div>
-    {% endif %}
+    {% call faq("How do I upload student marks?") %}
+    Go to <strong>Import</strong>, download the template and fill it in. Enter the class name, subject and semester, tick the consent box, then upload. If any Student ID isn't registered, the whole upload is rejected and the missing IDs are listed, so nothing is half-saved. <strong>Upload only after Quiz, Lab/Tuto, Assignment and Test 1 are marked:</strong> a 0 counts as a real score and raises the student's risk.
+    {% endcall %}
 
-    {% if not is_admin %}
-    <div class="faq-item">
-        <button class="faq-question" onclick="toggleFaq(this)">
-            How does EduHelp identify at-risk students?
-            <span class="faq-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </span>
-        </button>
-        <div class="faq-answer">
-            <p>A trained Random Forest model analyses each student's background and behavioural information, along with their Quiz, Lab/Tuto, Assignment and Test 1 scores, to produce a risk probability. Test 2 is deliberately left out of the prediction, so the system can give an early warning before that result exists.</p>
-        </div>
-    </div>
+    {% call faq("What if my file is invalid?") %}
+    EduHelp tells you exactly what to fix. Common causes: not an Excel (.xlsx) file, a missing column, a blank or non-number score (only Test 2 may be blank), a Student ID listed twice, or a Student ID the admin hasn't registered. Uploading a class, subject and semester that already exists asks you to confirm before replacing it.
+    {% endcall %}
 
-    <div class="faq-item">
-        <button class="faq-question" onclick="toggleFaq(this)">
-            What's the difference between Quiz, Lab/Tuto, Assignment, Test 1 and Test 2?
-            <span class="faq-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </span>
-        </button>
-        <div class="faq-answer">
-            <p>Quiz, Lab/Tuto, Assignment and Test 1 happen earlier in the semester and are used by the model to help predict risk. Test 2 comes later and is optional &mdash; it's used only to show whether a student turned out to be genuinely at-risk (Test 2 below 10) and to compare against the prediction, never as an input to the model itself.</p>
-        </div>
-    </div>
+    {% call faq("Can I upload another class?") %}
+    Yes. Each class appears in the Overview's class list and the Dashboard's Class filter. Upload the same class in a new semester to see its risk trend over time.
+    {% endcall %}
 
-    <div class="faq-item">
-        <button class="faq-question" onclick="toggleFaq(this)">
-            What do Low, Medium and High Risk mean?
-            <span class="faq-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </span>
-        </button>
-        <div class="faq-answer">
-            <p><strong>High Risk:</strong> probability of {{ high_cut }}% or above. <strong>Medium Risk:</strong> {{ low_cut }}% to {{ high_cut }}%. <strong>Low Risk:</strong> below {{ low_cut }}%. The High Risk cut-off is set low on purpose, so the system catches more struggling students, and some flagged students may turn out to be fine.</p>
-        </div>
-    </div>
+    <h2 class="faq-section">Understanding risk</h2>
 
-    <div class="faq-item">
-        <button class="faq-question" onclick="toggleFaq(this)">
-            What is the "Test 2 Outcome" shown on a student's profile?
-            <span class="faq-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </span>
-        </button>
-        <div class="faq-answer">
-            <p>Once a student's Test 2 score is available, their profile compares it against the model's earlier prediction &mdash; showing whether the student is <strong>Improving</strong> (predicted at risk, but no longer), <strong>Declined</strong> (predicted safe, but now at risk), or that the prediction matched. This is for display only and never feeds back into the model.</p>
-        </div>
-    </div>
-    {% endif %}
+    {% call faq("How does EduHelp identify at-risk students?") %}
+    A Random Forest model uses each student's background, absences, Quiz, Lab/Tuto, Assignment and Test 1 to predict their chance of scoring <strong>below 10/20 on Test 2</strong>. Test 2 itself is left out, so the warning comes early, before Test 2 is sat. Once Test 2 is entered, a second model predicts final-exam risk.
+    {% endcall %}
 
-    {% if not is_admin %}
-    <div class="faq-item">
-        <button class="faq-question" onclick="toggleFaq(this)">
-            How do I add or update Test 2 scores?
-            <span class="faq-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </span>
-        </button>
-        <div class="faq-answer">
-            <p>Two ways: update one student at a time from their profile page, or update the whole class at once &mdash; from that class's dashboard, open <strong>Options &rarr; Update Test 2</strong>, then upload the same class file again with the Test 2 column filled in. This replaces the class's data, so make sure every other column still matches &mdash; it won't change the risk prediction, since Test 2 is never used as a model input.</p>
-        </div>
-    </div>
-    {% endif %}
+    {% call faq("What do Low, Medium and High Risk mean?") %}
+    <strong>High:</strong> {{ high_cut }}% or above. <strong>Medium:</strong> {{ low_cut }}% to {{ high_cut }}%. <strong>Low:</strong> below {{ low_cut }}%. The High cut-off is set low on purpose to catch more struggling students, so some flagged students will turn out fine.
+    {% endcall %}
 
-    <div class="faq-item">
-        <button class="faq-question" onclick="toggleFaq(this)">
-            How do the Dashboard filters work?
-            <span class="faq-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </span>
-        </button>
-        <div class="faq-answer">
-            <p>Use <strong>Overall</strong> to see every class combined, or <strong>Class</strong> to jump straight to one class's own dashboard, including its gender and age breakdown. {% if not is_admin %}Lecturers also get <strong>Year</strong> and <strong>Semester</strong> filters, plus risk trend and student spread for each class.{% endif %}</p>
-        </div>
-    </div>
+    {% call faq("Why does a student have two risk percentages?") %}
+    <strong>Before Test 2</strong> is the early-warning chance of scoring below 10/20 on Test 2. <strong>After Test 2</strong> is a separate model's chance of scoring <strong>below 10/20 on the final exam</strong>. They predict different things, so don't compare the two numbers directly: a student can be 7% before Test 2 and 84% after it without getting worse, for example by scoring exactly 10/20 on Test 2. The student page explains each case, and the Status label sums them up. "What drives risk" shows what each model relies on overall, not one student's reasons.
+    {% endcall %}
 
-    {% if not is_admin %}
-    <div class="faq-item">
-        <button class="faq-question" onclick="toggleFaq(this)">
-            What does "Notify the student's academic advisor" do?
-            <span class="faq-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </span>
-        </button>
-        <div class="faq-answer">
-            <p>When a class's High-risk count rises, the Overview briefing offers to email each High-risk student's advisor using the advisor email from your uploaded file. You'll always be asked to confirm before anything is sent.</p>
-        </div>
-    </div>
-    {% endif %}
+    {% call faq("What does the Status column (Newly At Risk, Still At Risk, etc.) mean?") %}
+    Once Test 2 is in, it says whether the student is High risk for the final exam, and whether the early warning had already flagged them. <strong>Newly At Risk</strong>: not flagged early, High for the final exam. <strong>Still At Risk</strong>: High both times. <strong>No Longer At Risk</strong>: flagged early, not High for the final exam. <strong>Awaiting Test 2</strong>: flagged High, no Test 2 yet. <strong>On Track</strong>: not High either time. In the data the models were trained on, failing the final exam is about twice as common as failing Test 2, so expect more students to be High for the final exam; "Newly At Risk" doesn't mean the student got worse. If the final-exam model isn't available, "at risk" means Test 2 itself is below 10/20.
+    {% endcall %}
 
-    <div class="faq-item">
-        <button class="faq-question" onclick="toggleFaq(this)">
-            Can I upload another class?
-            <span class="faq-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </span>
-        </button>
-        <div class="faq-answer">
-            <p>Yes. Each class you upload appears in the Overview's Classes list, grouped by semester, and in the Dashboard's Class filter. Upload the same class again under a new semester to see its risk trend over time.</p>
-        </div>
-    </div>
+    {% call faq("How do the Dashboard filters work?") %}
+    <strong>Overall</strong> combines every class; <strong>Class</strong> opens one class's dashboard. <strong>Subject</strong>, <strong>Year</strong> and <strong>Semester</strong> narrow either view. In Overall, the <strong>Distribution</strong> chart has its own class dropdown. The <strong>Glossary</strong> at the top explains each term.
+    {% endcall %}
 
-    {% if not is_admin %}
-    <div class="faq-item">
-        <button class="faq-question" onclick="toggleFaq(this)">
-            Can I export a class's report?
-            <span class="faq-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </span>
-        </button>
-        <div class="faq-answer">
-            <p>Yes. From a class's dashboard, use Export to download the full class list as a PDF report or an Excel (.xlsx) file, sorted by risk. You can also export a single student's profile as a PDF from their own page.</p>
-        </div>
-    </div>
-    {% endif %}
+    <h2 class="faq-section">Taking action</h2>
 
-    <div class="faq-item">
-        <button class="faq-question" onclick="toggleFaq(this)">
-            What happens to duplicate records?
-            <span class="faq-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </span>
-        </button>
-        <div class="faq-answer">
-            <p>EduHelp removes exact duplicate rows within a file during cleaning. The same class and semester can only be uploaded once; delete the existing one first if you want to replace it.</p>
-        </div>
-    </div>
+    {% call faq("What does \"Notify the student's academic advisor\" do?") %}
+    On a class's dashboard, the <strong>Notify</strong> menu emails the advisors of students <strong>at risk now</strong>, sends attendance reminders, or sends students at risk now a check-in. <strong>At risk now</strong> means flagged High with no Test 2 yet, or High for the final exam once Test 2 is in. Attendance reminders go to students with more than 10 absences, and you get a summary of students at risk now who aren't in any extracurricular activities. A check-in skips students who got an attendance reminder in the last 7 days; the confirmation and the result both say how many. You confirm before anything is sent, and if the same email already went out for that class today, EduHelp asks before sending it again. A student only counts as <strong>Notified</strong> if their email actually went out; failures are reported. There's a daily email limit: the Notify menu shows how many are left today, and anything over it can be sent the next day.
+    {% endcall %}
 
-    <div class="faq-item">
-        <button class="faq-question" onclick="toggleFaq(this)">
-            What if my file is invalid?
-            <span class="faq-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </span>
-        </button>
-        <div class="faq-answer">
-            {% if is_admin %}
-            <p>Only Excel (.xlsx) files are accepted. Every required column must be present and filled in, including Student ID, Class Name, Student Email and Advisor Email, with valid values such as sex as F or M. EduHelp shows a message saying what needs fixing.</p>
-            {% else %}
-            <p>Only Excel (.xlsx) files are accepted. Every required column must be present and filled in, including Student ID and the Quiz/Lab-Tuto/Assignment/Test 1 scores, with valid values such as yes/no columns as yes or no. Test 2 is the only score that can be left blank and added later. Each Student ID must already be registered by the admin, or that row is skipped. EduHelp shows a message saying what needs fixing.</p>
-            {% endif %}
-        </div>
-    </div>
+    {% call faq("Can I export a class's report?") %}
+    Yes. On a class's dashboard, <strong>Export</strong> gives a PDF or Excel file of the whole class or only students at risk now, with both risk percentages and each student's Status. Each student's page also exports a PDF.
+    {% endcall %}
+
+    <h2 class="faq-section">Keeping data up to date</h2>
+
+    {% call faq("How do I add, update or clear Test 2 scores?") %}
+    For one student, use <strong>Edit Record</strong> on their page. For the whole class, use <strong>Options &rarr; Update Class Data</strong> on its dashboard and re-upload the file with Test 2 filled in. A re-upload updates what the file contains and never erases what it doesn't: Test 2 scores you entered in EduHelp are kept for students the file has none for. Students missing from the file are removed, and you're told how many before confirming. Marks in the file replace the ones in EduHelp, including any you corrected in Edit Record, so fix them in your file too. Entered a score for the wrong student? Tick <strong>Clear Test 2</strong> in Edit Record.
+    {% endcall %}
+
+    {% call faq("What happens when the admin corrects a student's details?") %}
+    Your predictions for that student are recalculated straight away using the marks you already uploaded. No re-upload needed. If the recalculation fails, the student's page shows a notice until you re-upload the class.
+    {% endcall %}
+
+    {% call faq("What does \"scored by an older version of the risk model\" mean?") %}
+    The model was retrained after that class was uploaded, so those predictions came from the previous version. Re-upload the class's marks to score everyone with the current model.
+    {% endcall %}
+
+    {% call faq("Can I undo deleting a class?") %}
+    Yes, for 7 days. Click <strong>Undo delete</strong> straight after deleting, or later go to <strong>Settings &rarr; Recently Deleted</strong> and click <strong>Restore</strong>. If you've re-uploaded the same class and semester since, delete that upload first.
+    {% endcall %}
+
+{% else %}
+
+    <h2 class="faq-section">Lecturer accounts</h2>
+
+    {% call faq("How do new lecturers get access?") %}
+    They sign up and verify their email, but can't sign in until you approve them. Each new sign-up appears in your notifications; go to <strong>Settings &rarr; Lecturer Sign-ups</strong> and click <strong>Approve</strong> or <strong>Reject</strong>. Either way, the person is emailed. Rejecting removes the sign-up. Registering always creates a lecturer account, never an admin.
+    {% endcall %}
+
+    <h2 class="faq-section">Registering students</h2>
+
+    {% call faq("Who registers students, and who uploads marks?") %}
+    You do the registering: class, background and contact details. Lecturers then upload marks for the students you've registered, which creates the risk predictions. A registered student with no marks yet shows as "Pending".
+    {% endcall %}
+
+    {% call faq("How do I register students?") %}
+    Go to <strong>Register Students</strong>, download the template and fill in each student's details. Enter the class name on the form, then upload the Excel (.xlsx) file. Students already registered in that class (same Student ID) are updated, not duplicated.
+    {% endcall %}
+
+    {% call faq("What if my file is invalid?") %}
+    EduHelp tells you exactly what to fix. Every column must be filled in with valid values (for example sex F/M, activities yes/no, health 1&ndash;5, valid emails), each Student ID only once, and the file must be Excel (.xlsx).
+    {% endcall %}
+
+    <h2 class="faq-section">Managing records</h2>
+
+    {% call faq("How do I correct a student's details?") %}
+    In <strong>All Students</strong>, click the student's ID, then <strong>Edit Record</strong>. Values are checked first; nothing is saved if any field is invalid. For many students, fix the master file and upload it again.
+    {% endcall %}
+
+    {% call faq("What happens to predictions when I correct a student's details?") %}
+    Every lecturer's predictions for that student are recalculated straight away, whether you edit the record or re-upload the master file. If a recalculation ever fails, Register Students shows a <strong>Recalculate out-of-date predictions</strong> button; re-uploading the master file also catches them up.
+    {% endcall %}
+
+    {% call faq("What student information can admins see?") %}
+    Master records only: profile, academic and family background, and contact emails. Marks and risk predictions belong to the lecturer and aren't shown to admins on screen or in exports. <strong>Export Student Record</strong> on a student's page downloads their master record as a PDF.
+    {% endcall %}
+
+    {% call faq("How do the Dashboard filters work?") %}
+    <strong>Overall</strong> shows every registered student; pick a class to see its gender, age and address breakdown and class size.
+    {% endcall %}
+
+    {% call faq("What is the Security Log?") %}
+    In <strong>Settings &rarr; Security Log</strong>: the latest 200 events, including sign-ins, lockouts, password resets, uploads, deletions, and every master-record change with old and new values. Events are kept for 6 months, then deleted automatically.
+    {% endcall %}
+
+{% endif %}
+
+    <h2 class="faq-section">Signing in</h2>
+
+    {% call faq("What does \"Remember this device\" do when I sign in?") %}
+    On a new browser, EduHelp emails you a 6-digit code. Tick <strong>Remember this device</strong> and that browser skips the code for 30 days (you still need your password). A different browser, incognito window or cleared cookies counts as new. Changing your password resets every remembered browser and signs out any other browser you're signed in on. Don't tick it on a shared computer.
+    {% endcall %}
+
+    {% call faq("I'm locked out. What do I do?") %}
+    5 wrong passwords lock sign-in for 15 minutes. Wait, or click <strong>Locked out? Email me an unlock link</strong> on the sign-in page and open the link in the browser you want to use. A remembered browser can still sign in with the right password. If it wasn't you, change your password.
+    {% endcall %}
 </div>
 
 <script>
@@ -229,6 +177,7 @@
         document.querySelectorAll('.faq-item.open').forEach(function (openItem) {
             if (openItem !== item) {
                 openItem.classList.remove('open');
+                openItem.querySelector('.faq-question').setAttribute('aria-expanded', 'false');
                 openItem.querySelector('.faq-answer').style.maxHeight = null;
             }
         });
@@ -240,6 +189,7 @@
             item.classList.add('open');
             answer.style.maxHeight = answer.scrollHeight + 'px';
         }
+        button.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
     }
 </script>
 {% endblock %}

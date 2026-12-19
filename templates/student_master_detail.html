@@ -101,7 +101,7 @@
     </div>
 
     <div style="margin-top:28px; padding-top:20px; border-top:1px solid var(--line);">
-        <button type="button" onclick="document.getElementById('masterEditForm').style.display = document.getElementById('masterEditForm').style.display === 'none' ? 'block' : 'none';" style="background:var(--card); color:var(--ink); border:1px solid var(--line); padding:10px 20px; border-radius:8px; font-weight:600; cursor:pointer;">
+        <button type="button" onclick="toggleSection(this, 'masterEditForm')" aria-expanded="false" aria-controls="masterEditForm" style="background:var(--card); color:var(--ink); border:1px solid var(--line); padding:10px 20px; border-radius:8px; font-weight:600; cursor:pointer;">
             Edit Record
         </button>
 
@@ -109,71 +109,71 @@
             <form method="POST" action="/admin/student-master/{{ class_name }}/{{ student.student_id }}/edit">
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:14px;">
                     <div>
-                        <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Sex</label>
-                        <select name="sex" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                        <label for="master-sex" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Sex</label>
+                        <select id="master-sex" name="sex" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                             <option value="F" {% if student.sex == "F" %}selected{% endif %}>F</option>
                             <option value="M" {% if student.sex == "M" %}selected{% endif %}>M</option>
                         </select>
                     </div>
                     <div>
-                        <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Age</label>
-                        <input type="number" name="age" value="{{ student.age }}" min="10" max="25" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                        <label for="master-age" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Age</label>
+                        <input id="master-age" type="number" name="age" value="{{ student.age }}" min="10" max="25" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                     </div>
                     <div>
-                        <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Address</label>
-                        <select name="address" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                        <label for="master-address" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Address</label>
+                        <select id="master-address" name="address" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                             <option value="U" {% if student.address == "U" %}selected{% endif %}>Urban</option>
                             <option value="R" {% if student.address == "R" %}selected{% endif %}>Rural</option>
                         </select>
                     </div>
                     <div>
-                        <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Parent Status</label>
-                        <select name="Pstatus" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                        <label for="master-Pstatus" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Parent Status</label>
+                        <select id="master-Pstatus" name="Pstatus" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                             <option value="T" {% if student.Pstatus == "T" %}selected{% endif %}>Living Together</option>
                             <option value="A" {% if student.Pstatus == "A" %}selected{% endif %}>Living Apart</option>
                         </select>
                     </div>
                     <div>
-                        <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Failures</label>
-                        <input type="number" name="failures" value="{{ student.failures }}" min="0" max="10" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                        <label for="master-failures" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Failures</label>
+                        <input id="master-failures" type="number" name="failures" value="{{ student.failures }}" min="0" max="10" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                     </div>
                     <div>
-                        <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Activities</label>
-                        <select name="activities" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                        <label for="master-activities" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Activities</label>
+                        <select id="master-activities" name="activities" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                             <option value="yes" {% if student.activities == "yes" %}selected{% endif %}>Yes</option>
                             <option value="no" {% if student.activities == "no" %}selected{% endif %}>No</option>
                         </select>
                     </div>
                     <div>
-                        <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Health (1-5)</label>
-                        <input type="number" name="health" value="{{ student.health }}" min="1" max="5" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                        <label for="master-health" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Health (1-5)</label>
+                        <input id="master-health" type="number" name="health" value="{{ student.health }}" min="1" max="5" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                     </div>
                     <div>
-                        <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Mother's Job</label>
-                        <input type="text" name="Mjob" value="{{ student.Mjob }}" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                        <label for="master-Mjob" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Mother's Job</label>
+                        <select id="master-Mjob" name="Mjob" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">{% for option in job_options %}<option value="{{ option }}" {% if student.Mjob == option %}selected{% endif %}>{{ option.replace("_", " ") | capitalize }}</option>{% endfor %}</select>
                     </div>
                     <div>
-                        <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Father's Job</label>
-                        <input type="text" name="Fjob" value="{{ student.Fjob }}" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                        <label for="master-Fjob" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Father's Job</label>
+                        <select id="master-Fjob" name="Fjob" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">{% for option in job_options %}<option value="{{ option }}" {% if student.Fjob == option %}selected{% endif %}>{{ option.replace("_", " ") | capitalize }}</option>{% endfor %}</select>
                     </div>
                     <div>
-                        <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Guardian</label>
-                        <input type="text" name="guardian" value="{{ student.guardian }}" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                        <label for="master-guardian" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Guardian</label>
+                        <select id="master-guardian" name="guardian" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">{% for option in guardian_options %}<option value="{{ option }}" {% if student.guardian == option %}selected{% endif %}>{{ option.replace("_", " ") | capitalize }}</option>{% endfor %}</select>
                     </div>
                     <div>
-                        <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Student Email</label>
-                        <input type="email" name="student_email" value="{{ student.student_email }}" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                        <label for="master-student_email" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Student Email</label>
+                        <input id="master-student_email" type="email" name="student_email" value="{{ student.student_email }}" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                     </div>
                     <div>
-                        <label style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Advisor Email</label>
-                        <input type="email" name="advisor_email" value="{{ student.advisor_email }}" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
+                        <label for="master-advisor_email" style="font-size:13px; font-weight:600; display:block; margin-bottom:6px;">Advisor Email</label>
+                        <input id="master-advisor_email" type="email" name="advisor_email" value="{{ student.advisor_email }}" style="width:100%; height:40px; padding:0 12px; border-radius:8px; border:1px solid var(--line); font-size:14px;">
                     </div>
                 </div>
-                <p style="font-size:12px; color:var(--ink-muted); margin-bottom:14px;">This updates the master database only.</p>
+                <p style="font-size:12px; color:var(--ink-muted); margin-bottom:14px;">Saving updates the master record and recalculates the lecturers' risk predictions for this student straight away.</p>
                 <button type="submit" style="background:var(--ink); color:var(--card); border:none; padding:10px 24px; border-radius:8px; font-weight:600; cursor:pointer;">Save Changes</button>
             </form>
         </div>
     </div>
 
-    <a href="/students?class={{ class_name }}" style="display:inline-block; margin-top:20px; color:var(--blue); text-decoration:none; font-weight:600; font-size:14px;">&larr; Back to Student Table</a>
+    <a href="/students?class={{ class_name }}" style="display:inline-block; margin-top:20px; color:var(--blue); text-decoration:none; font-weight:600; font-size:14px;">&larr; Back to Students</a>
 {% endblock %}

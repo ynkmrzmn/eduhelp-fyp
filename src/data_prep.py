@@ -71,7 +71,8 @@ print(corr.head(15))
 #test2 is the OUTCOME (near-final assessment used to define risk), so it is excluded as a feature
 #quiz, assignment, labtuto and test1 are all collected by the lecturer BEFORE test2,
 #so they stay as features — this enables prediction before test2/final exam exists
-feature_cols = [c for c in df.columns if c not in ["test2", "at_risk"]]
+#finalexam happens AFTER test2, so it is excluded too (otherwise the model would learn from the answer)
+feature_cols = [c for c in df.columns if c not in ["test2", "at_risk", "finalexam"]]
 print("Number of features:", len(feature_cols))
 
 #train_test_split (split BEFORE scaling to avoid data leakage)
@@ -284,3 +285,14 @@ with open("models/threshold.json", "w") as f:
     json.dump(metrics, f, indent=2)
 
 print("Model, feature list and threshold saved to /models!!!")
+#compute SHA256 hashes for .env — app.py's verify_file_hash() refuses to start
+#unless MODEL_SHA256 / FEATURES_SHA256 match the files just saved
+import hashlib
+
+def sha256_of(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+print("\nUpdate these two lines in your .env file:")
+print(f"MODEL_SHA256={sha256_of('models/best_model.joblib')}")
+print(f"FEATURES_SHA256={sha256_of('models/feature_cols.joblib')}")

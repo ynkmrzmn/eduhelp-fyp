@@ -23,7 +23,7 @@
 </style>
 
 <h1 style="font-family:var(--serif); font-size:32px; font-weight:400; margin:0 0 4px;">Settings</h1>
-<p style="color:var(--ink-muted); font-size:14px; margin:0 0 24px;">Manage your model, profile and preferences here.</p>
+<p style="color:var(--ink-muted); font-size:14px; margin:0 0 24px;">Your account, alerts and preferences.</p>
 
 <div class="settings-layout">
     <nav class="settings-nav" id="settingsNav">
@@ -34,16 +34,19 @@
         <a href="#notifications" data-target="notifications">Notifications</a>
         <a href="#dashboard-prefs" data-target="dashboard-prefs">Dashboard Preferences</a>
         {% if is_admin %}
+        <a href="#signups" data-target="signups">Lecturer Sign-ups{% if pending_signups %} ({{ pending_signups | length }}){% endif %}</a>
         <a href="#security" data-target="security">Security Log</a>
         {% endif %}
-        <a href="javascript:void(0)" onclick="document.getElementById('changePasswordModal').style.display='flex'" style="display:block; padding:10px 14px; border-radius:10px; font-size:14px; font-weight:500; color:var(--ink-muted); text-decoration:none; margin-bottom:4px; cursor:pointer;">Change Password</a>
+        {% if not is_admin %}
+        <a href="#subjects" data-target="subjects">Subjects</a>
+        <a href="#recently-deleted" data-target="recently-deleted">Recently Deleted</a>
+        {% endif %}
     </nav>
 
     <div>
         <div id="profile" class="settings-section">
             <div class="settings-card">
                 <h2>Profile</h2>
-                <p class="desc">Your account details.</p>
                 <div style="display:flex; flex-direction:column; gap:10px; font-size:14px;">
                     <div style="display:flex; align-items:center; gap:10px;">
                         <span><strong>Name:</strong> {{ session.get('user_name', '') }}</span>
@@ -61,8 +64,8 @@
         <div id="model" class="settings-section">
             <div class="settings-card">
                 <h2>Prediction Model</h2>
-                <p style="margin:0 0 10px; font-weight:600; color:var(--blue);">{{ config_model_name if config_model_name else "Random Forest" }}</p>
-                <p class="desc">The current machine learning model used for student risk prediction.</p>
+                <p style="margin:0 0 6px; font-weight:600; color:var(--blue);">{{ config_model_name if config_model_name else "Random Forest" }}</p>
+                <p class="desc">Two models: early-warning (before Test 2) and final-exam (after Test 2).</p>
                 <div style="display:flex; gap:10px; flex-wrap:wrap;">
                     <a href="/model-performance" class="btn link-hover-underline" style="display:inline-block; width:auto; padding:10px 20px; background:var(--ink); color:var(--card); text-decoration:none; border-radius:8px; font-weight:600; font-size:14px;">View Model Performance &rarr;</a>
                 </div>
@@ -70,6 +73,34 @@
         </div>
         {% endif %}
         {% if is_admin %}
+        <div id="signups" class="settings-section">
+            <div class="settings-card">
+                <h2>Lecturer Sign-ups</h2>
+                <p class="desc">New accounts can't sign in until you approve them. Approving or rejecting emails the person.</p>
+                {% if pending_signups %}
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                    {% for item in pending_signups %}
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 16px; border:1px solid var(--line); border-radius:12px; font-size:14px;">
+                        <span>
+                            <strong>{{ item.name }}</strong> &middot; {{ item.email }}
+                            <span style="display:block; color:var(--ink-muted); font-size:12px; margin-top:2px;">Signed up {{ item.created_at.strftime('%d %b %Y, %H:%M') }} &middot; {{ 'Email verified' if item.is_verified else 'Email not verified yet' }}</span>
+                        </span>
+                        <span style="display:flex; gap:8px;">
+                            <form method="POST" action="/admin/signups/{{ item.id }}/approve" style="margin:0;">
+                                <button type="submit" style="width:auto; padding:8px 16px; background:var(--ink); color:var(--card); border:none; border-radius:8px; font-weight:600; font-size:13px; cursor:pointer;">Approve</button>
+                            </form>
+                            <form method="POST" action="/admin/signups/{{ item.id }}/reject" style="margin:0;" onsubmit="return confirm({{ ('Reject the sign-up from ' ~ item.name ~ ' (' ~ item.email ~ ')? Their account will be removed.') | tojson | forceescape }});">
+                                <button type="submit" style="width:auto; padding:8px 16px; background:var(--card); color:var(--red); border:1px solid var(--line); border-radius:8px; font-weight:600; font-size:13px; cursor:pointer;">Reject</button>
+                            </form>
+                        </span>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p style="font-size:13px; color:var(--ink-muted); margin:0;">No sign-ups waiting for approval.</p>
+                {% endif %}
+            </div>
+        </div>
         <div id="security" class="settings-section">
             <div class="settings-card">
                 <h2>Security Log</h2>
@@ -83,18 +114,10 @@
             <div id="notifications" class="settings-section">
                 <div class="settings-card">
                     <h2>Notifications</h2>
-                    <p class="desc">Choose which in-app alerts you want to receive.</p>
-                    <label style="display:flex; align-items:flex-start; gap:10px; margin-bottom:12px; font-size:14px;">
+                    <p class="desc">In-app alerts you want to get.</p>
+                    <label style="display:flex; align-items:flex-start; gap:10px; font-size:14px;">
                         <input type="checkbox" name="notify_at_risk" {% if teacher_settings.notify_at_risk %}checked{% endif %} style="margin-top:3px;">
                         <span>Notify me when a student becomes <strong>High risk</strong></span>
-                    </label>
-                    <label style="display:flex; align-items:flex-start; gap:10px; margin-bottom:12px; font-size:14px;">
-                        <input type="checkbox" name="notify_warnings" {% if teacher_settings.notify_warnings %}checked{% endif %} style="margin-top:3px;">
-                        <span>Notify me about <strong>Medium risk</strong> warnings</span>
-                    </label>
-                    <label style="display:flex; align-items:flex-start; gap:10px; font-size:14px;">
-                        <input type="checkbox" name="notify_performance" {% if teacher_settings.notify_performance %}checked{% endif %} style="margin-top:3px;">
-                        <span>Notify me when an at-risk student <strong>improves</strong></span>
                     </label>
                 </div>
             </div>
@@ -102,20 +125,20 @@
             <div id="dashboard-prefs" class="settings-section">
                 <div class="settings-card">
                     <h2>Dashboard Preferences</h2>
-                    <p class="desc">Set your default dashboard view.</p>
+                    <p class="desc">What the Dashboard opens to.</p>
                     <div style="display:flex; flex-direction:column; gap:10px;">
                         <label style="display:flex; align-items:flex-start; gap:12px; padding:14px 16px; border:1px solid var(--line); border-radius:12px; cursor:pointer;">
                             <input type="radio" name="default_view" value="overall" {% if teacher_settings.default_view == "overall" %}checked{% endif %} style="margin-top:3px;">
                             <span>
                                 <span style="display:block; font-weight:600; font-size:14px;">Overall Dashboard</span>
-                                <span style="display:block; color:var(--ink-muted); font-size:12px; margin-top:2px;">View all data and insights in one place.</span>
+                                <span style="display:block; color:var(--ink-muted); font-size:12px; margin-top:2px;">Every class combined.</span>
                             </span>
                         </label>
                         <label style="display:flex; align-items:flex-start; gap:12px; padding:14px 16px; border:1px solid var(--line); border-radius:12px; cursor:pointer;">
                             <input type="radio" name="default_view" value="recent" {% if teacher_settings.default_view == "recent" %}checked{% endif %} style="margin-top:3px;">
                             <span>
                                 <span style="display:block; font-weight:600; font-size:14px;">Most Recently Uploaded Class</span>
-                                <span style="display:block; color:var(--ink-muted); font-size:12px; margin-top:2px;">Go straight to the latest class you uploaded.</span>
+                                <span style="display:block; color:var(--ink-muted); font-size:12px; margin-top:2px;">The latest class you uploaded.</span>
                             </span>
                         </label>
                     </div>
@@ -123,15 +146,63 @@
             </div>
 
             <button type="submit" style="margin-top:10px; width:auto; padding:12px 30px; background:var(--ink); color:var(--card); border:none; border-radius:8px; font-weight:600; font-size:14px; cursor:pointer;">Save Settings</button>
+            <span style="font-size:12px; color:var(--ink-muted); margin-left:10px;">Saves Notifications and Dashboard Preferences.</span>
         </form>
+
+        {% if not is_admin %}
+        <div id="subjects" class="settings-section" style="margin-top:24px;">
+            <div class="settings-card">
+                <h2>Subjects</h2>
+                <p class="desc">The subjects offered when you import a class. A subject used by a class can't be removed.</p>
+                <div style="display:flex; flex-direction:column; gap:8px;">
+                    {% for subj in subjects %}
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 16px; border:1px solid var(--line); border-radius:12px; font-size:14px;">
+                        <span><strong>{{ subj.name }}</strong>{% if subj.classes %} <span style="color:var(--ink-muted); font-size:12px;">&middot; used by {{ subj.classes }} class{{ 'es' if subj.classes != 1 else '' }}</span>{% endif %}</span>
+                        {% if not subj.classes %}
+                        <form method="POST" action="/subjects/remove" style="margin:0;">
+                            <input type="hidden" name="name" value="{{ subj.name }}">
+                            <button type="submit" aria-label="Remove {{ subj.name }}" style="width:auto; padding:6px 14px; background:none; color:var(--red); border:1px solid var(--line); border-radius:8px; font-weight:600; font-size:13px; cursor:pointer;">Remove</button>
+                        </form>
+                        {% endif %}
+                    </div>
+                    {% else %}
+                    <p style="font-size:13px; color:var(--ink-muted); margin:0;">No subjects yet.</p>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+        <div id="recently-deleted" class="settings-section" style="margin-top:24px;">
+            <div class="settings-card">
+                <h2>Recently Deleted</h2>
+                <p class="desc">Deleted classes can be restored, with all their records, for 7 days.</p>
+                {% if recently_deleted %}
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                    {% for item in recently_deleted %}
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 16px; border:1px solid var(--line); border-radius:12px; font-size:14px;">
+                        <span>
+                            <strong>{{ item.class_name }}</strong> &middot; {{ item.semester }}{% if item.subject %} &middot; {{ item.subject }}{% endif %}
+                            <span style="display:block; color:var(--ink-muted); font-size:12px; margin-top:2px;">Deleted {{ item.deleted_at.strftime('%d %b %Y, %H:%M') }} &middot; restorable until {{ item.expires_on }}</span>
+                        </span>
+                        <form method="POST" action="/restore-class/{{ item.id }}" style="margin:0;">
+                            <button type="submit" style="width:auto; padding:8px 16px; background:var(--ink); color:var(--card); border:none; border-radius:8px; font-weight:600; font-size:13px; cursor:pointer;">Restore</button>
+                        </form>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p style="font-size:13px; color:var(--ink-muted); margin:0;">Nothing deleted recently.</p>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
     </div>
 </div>
 
-<div id="editNameModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); align-items:center; justify-content:center; z-index:150;">
-    <div style="background:var(--card); border-radius:14px; padding:28px; max-width:360px; width:100%;">
-        <h3 style="margin-top:0; font-family:var(--serif); font-size:18px;">Change your name</h3>
+<div id="editNameModal" data-modal style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); align-items:center; justify-content:center; z-index:150;">
+    <div role="dialog" aria-modal="true" aria-labelledby="editNameModalTitle" style="background:var(--card); border-radius:14px; padding:28px; max-width:360px; width:100%;">
+        <h3 id="editNameModalTitle" style="margin-top:0; font-family:var(--serif); font-size:18px;">Change your name</h3>
         <form method="POST" action="/settings/update-name">
-            <input type="text" name="new_name" value="{{ session.get('user_name', '') }}" maxlength="100" required
+            <input aria-label="New name" type="text" name="new_name" value="{{ session.get('user_name', '') }}" maxlength="100" required
                    style="width:100%; height:44px; padding:0 14px; border-radius:10px; border:1px solid var(--line); font-size:14px; font-family:var(--sans); margin-bottom:16px; box-sizing:border-box;">
             <div style="display:flex; gap:10px; justify-content:flex-end;">
                 <button type="button" onclick="document.getElementById('editNameModal').style.display='none'" style="background:none; color:var(--ink); border:1px solid var(--line); padding:10px 18px; border-radius:8px; font-weight:600; cursor:pointer;">Cancel</button>
@@ -141,16 +212,16 @@
     </div>
 </div>
 
-<div id="changePasswordModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); align-items:center; justify-content:center; z-index:150;">
-    <div style="background:var(--card); border-radius:14px; padding:28px; max-width:360px; width:100%;">
-        <h3 style="margin-top:0; font-family:var(--serif); font-size:18px;">Change your password</h3>
+<div id="changePasswordModal" data-modal style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); align-items:center; justify-content:center; z-index:150;">
+    <div role="dialog" aria-modal="true" aria-labelledby="changePasswordModalTitle" style="background:var(--card); border-radius:14px; padding:28px; max-width:360px; width:100%;">
+        <h3 id="changePasswordModalTitle" style="margin-top:0; font-family:var(--serif); font-size:18px;">Change your password</h3>
         <form method="POST" action="/settings/change-password">
             <div style="display:flex; flex-direction:column; gap:12px; margin-bottom:16px;">
-                <input type="password" name="current_password" placeholder="Current password" required
+                <input aria-label="Current password" type="password" name="current_password" placeholder="Current password" required
                        style="width:100%; height:44px; padding:0 14px; border-radius:10px; border:1px solid var(--line); font-size:14px; font-family:var(--sans); box-sizing:border-box;">
-                <input type="password" name="new_password" placeholder="New password" required
+                <input aria-label="New password" type="password" name="new_password" placeholder="New password" required
                        style="width:100%; height:44px; padding:0 14px; border-radius:10px; border:1px solid var(--line); font-size:14px; font-family:var(--sans); box-sizing:border-box;">
-                <input type="password" name="confirm_password" placeholder="Confirm new password" required
+                <input aria-label="Confirm new password" type="password" name="confirm_password" placeholder="Confirm new password" required
                        style="width:100%; height:44px; padding:0 14px; border-radius:10px; border:1px solid var(--line); font-size:14px; font-family:var(--sans); box-sizing:border-box;">
             </div>
             <p style="color:var(--ink-muted); font-size:12px; margin:0 0 16px;">At least 8 characters, with uppercase, lowercase, a number and a special character (!@#$%^&*).</p>

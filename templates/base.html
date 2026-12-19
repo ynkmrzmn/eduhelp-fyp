@@ -1,18 +1,44 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <title>{% block title %}EduHelp{% endblock %}</title>
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,wght@0,400;0,600;1,400;1,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js" integrity="sha384-FcQlsUOd0TJjROrBxhJdUhXTUgNJQxTMcxZe6nHbaEfFL1zjQ+bq/uRoBQxb0KMo" crossorigin="anonymous"></script>
     <script>
+        // Screen-reader text for every chart: after each draw/update, summarise the chart's
+        // own data into the canvas's aria-label, titled by the nearest section heading.
+        if (window.Chart) Chart.register({
+            id: "a11ySummary",
+            afterUpdate: function (chart) {
+                var canvas = chart.canvas, title = "", node = canvas;
+                for (var i = 0; i < 5 && node && !title; i++) {
+                    node = node.parentElement;
+                    var heading = node && node.querySelector(".section-title, h3");
+                    if (heading) title = heading.textContent.trim();
+                }
+                var labels = chart.data.labels || [];
+                var parts = (chart.data.datasets || []).map(function (ds) {
+                    var points = (ds.data || []).slice(0, 12).map(function (v, j) {
+                        var value = (v && typeof v === "object") ? "(" + v.x + ", " + v.y + ")" : v;
+                        return labels[j] !== undefined ? labels[j] + ": " + value : value;
+                    });
+                    var more = (ds.data || []).length > 12 ? ", and " + (ds.data.length - 12) + " more" : "";
+                    return (ds.label ? ds.label + " — " : "") + points.join(", ") + more;
+                });
+                canvas.setAttribute("role", "img");
+                canvas.setAttribute("aria-label", (title ? title + ". " : "Chart. ") + parts.join(". "));
+            }
+        });
         try {
             if (localStorage.getItem("eduhelp-theme") === "dark") {
                 document.documentElement.setAttribute("data-theme", "dark");
-                Chart.defaults.color = "#e8e4dc";
-                Chart.defaults.borderColor = "rgba(232,228,220,0.15)";
+                if (window.Chart) {
+                    Chart.defaults.color = "#e8e4dc";
+                    Chart.defaults.borderColor = "rgba(232,228,220,0.15)";
+                }
             }
         } catch (e) {}
     </script>
@@ -25,11 +51,11 @@
             --line: #e6e1d8;
             --blue: #2f5aa8;
             --blue-tint: #eaf0fb;
-            --amber:#a66f15;
+            --amber:#8a5c10;   /* darkened from #a66f15 to pass WCAG AA (4.5:1) on --amber-tint */
             --amber-tint: #fbf1e0;
             --red: #b8402f;
             --red-tint: #fbeae7;
-            --green: #1e8449;
+            --green: #1a763f;   /* darkened from #1e8449 to pass WCAG AA on --green-tint */
             --green-tint: #eafaf1;
             --serif: 'Source Serif 4', Georgia, serif;
             --sans: 'Inter', Arial, sans-serif;
@@ -108,9 +134,13 @@ a.link-arrow:hover, button.link-arrow:hover { transform: translateY(-2px); }
 html[data-theme="dark"] { --bg:#17150f; --card:#201d17; --ink:#f2efe8; --ink-muted:#a39d8d; --line:#38342a; --blue-tint:#1c2a44; --amber:#d9a73f; --amber-tint:#3a2c14; --red-tint:#3a1e18; --green:#4ade80; --green-tint:#14321f; }
         html[data-theme="dark"] body { color-scheme: dark; }
         html[data-theme="dark"] .theme-icon { filter: invert(1) brightness(1.8); }
+        .skip-link { position: absolute; left: -9999px; top: 8px; z-index: 300; background: var(--ink); color: var(--card); padding: 10px 16px; border-radius: 8px; font-weight: 600; text-decoration: none; }
+        .skip-link:focus { left: 16px; }
+        main:focus { outline: none; }
     </style>
 </head>
 <body>
+<a href="#main" class="skip-link">Skip to main content</a>
 
     {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
@@ -119,15 +149,30 @@ html[data-theme="dark"] { --bg:#17150f; --card:#201d17; --ink:#f2efe8; --ink-mut
             .flash-title-warning { margin-top: 0; font-family: var(--serif); font-size: 20px; font-weight: 600; color: var(--amber); }
             .flash-title-error { margin-top: 0; font-family: var(--serif); font-size: 20px; font-weight: 600; color: var(--red); }
         </style>
-        <div id="flashModal" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); display:flex; align-items:center; justify-content:center; z-index:100;">
-            <div style="background:var(--card); border:1px solid var(--line); border-radius:14px; padding:28px; max-width:380px; width:100%; color:var(--ink);">
+        <div id="flashModal" data-modal style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); display:flex; align-items:center; justify-content:center; z-index:100;">
+            <div role="alertdialog" aria-modal="true" aria-label="Message" style="background:var(--card); border:1px solid var(--line); border-radius:14px; padding:28px; max-width:380px; width:100%; color:var(--ink);">
                 {% for category, message in messages %}
                 <h3 class="{{ 'flash-title-success' if category == 'success' else 'flash-title-warning' if category == 'warning' else 'flash-title-error' }}">
                     {{ '✓ Success' if category == 'success' else '⚠ Warning' if category == 'warning' else '⚠ Error' }}
                 </h3>
                 <p style="font-size:14px; color:var(--ink-muted); line-height:1.5; margin-bottom:22px;">{{ message }}</p>
                 {% endfor %}
+                <div style="display:flex; gap:10px; flex-wrap:wrap;">
                 <button onclick="document.getElementById('flashModal').style.display='none'" style="background:var(--ink); color:var(--card); border:none; padding:12px 24px; border-radius:8px; font-weight:600; font-size:14px; cursor:pointer; width:auto;">Close</button>
+                {% if undo_deleted_class %}
+                <form method="POST" action="/restore-class/{{ undo_deleted_class.id }}" style="margin:0;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" style="background:var(--card); color:var(--ink); border:1px solid var(--line); padding:12px 24px; border-radius:8px; font-weight:600; font-size:14px; cursor:pointer; width:auto;">Undo delete</button>
+                </form>
+                {% endif %}
+                {% if resend_prompt %}
+                <form method="POST" action="{{ resend_prompt.action }}" style="margin:0;" onsubmit="var b = this.querySelector('button'); b.disabled = true; b.textContent = 'Sending emails…';">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="resend" value="1">
+                    <button type="submit" style="background:var(--card); color:var(--ink); border:1px solid var(--line); padding:12px 24px; border-radius:8px; font-weight:600; font-size:14px; cursor:pointer; width:auto;">{{ resend_prompt.label }}</button>
+                </form>
+                {% endif %}
+                </div>
             </div>
         </div>
         {% endif %}
@@ -137,17 +182,17 @@ html[data-theme="dark"] { --bg:#17150f; --card:#201d17; --ink:#f2efe8; --ink-mut
         <div class="topnav-left">
             <a href="/" class="brand">EduHelp</a>
 <div class="topnav-links">
-    <a href="/" class="{{ 'active' if request.endpoint == 'home' }}">Homepage</a>
-    <a href="/dashboard" class="{{ 'active' if request.endpoint == 'dashboard_page' }}">Dashboard</a>
-    <a href="/students" class="{{ 'active' if request.endpoint == 'students_page' }}">Students</a>
-    <a href="/import" class="{{ 'active' if request.endpoint == 'import_page' }}">Import</a>
-    <a href="/settings" class="{{ 'active' if request.endpoint == 'settings_page' or request.endpoint == 'model_performance_page' or request.endpoint == 'security_log' }}">Settings</a>
-    <a href="/help" class="{{ 'active' if request.endpoint == 'help_page' }}">Help</a>
+    <a href="/" class="{{ 'active' if request.endpoint == 'home' }}"{% if request.endpoint == 'home' %} aria-current="page"{% endif %}>Homepage</a>
+    <a href="/dashboard" class="{{ 'active' if request.endpoint == 'dashboard_page' }}"{% if request.endpoint == 'dashboard_page' %} aria-current="page"{% endif %}>Dashboard</a>
+    <a href="/students" class="{{ 'active' if request.endpoint == 'students_page' }}"{% if request.endpoint == 'students_page' %} aria-current="page"{% endif %}>Students</a>
+    <a href="/import" class="{{ 'active' if request.endpoint == 'import_page' }}"{% if request.endpoint == 'import_page' %} aria-current="page"{% endif %}>Import</a>
+    <a href="/settings" class="{{ 'active' if request.endpoint == 'settings_page' or request.endpoint == 'model_performance_page' or request.endpoint == 'security_log' }}"{% if request.endpoint == 'settings_page' or request.endpoint == 'model_performance_page' or request.endpoint == 'security_log' %} aria-current="page"{% endif %}>Settings</a>
+    <a href="/help" class="{{ 'active' if request.endpoint == 'help_page' }}"{% if request.endpoint == 'help_page' %} aria-current="page"{% endif %}>Help</a>
 </div>
         </div>
         <div class="topnav-right">
             <div class="search-wrap" id="searchWrap">
-                <input type="text" class="search-input" id="searchInput" placeholder="Search students..." autocomplete="off">
+                <input type="text" class="search-input" id="searchInput" aria-label="Search students" placeholder="Search students..." autocomplete="off">
     <button class="icon-btn" title="Search" aria-label="Search" type="button" id="searchToggle">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
     </button>
@@ -215,9 +260,9 @@ html[data-theme="dark"] { --bg:#17150f; --card:#201d17; --ink:#f2efe8; --ink-mut
         </div>
     </div>
 
-    <div class="page">
+    <main id="main" class="page" tabindex="-1">
         {% block content %}{% endblock %}
-    </div>
+    </main>
 
     <script>
         (function () {
@@ -305,25 +350,51 @@ html[data-theme="dark"] { --bg:#17150f; --card:#201d17; --ink:#f2efe8; --ink-mut
     </script>
 
 <script>
-    document.addEventListener("keydown", function (e) {
-        if (e.key === "Escape") {
-            var modals = ["deleteConfirmModal", "logoutConfirmModal", "flashModal"];
-            modals.forEach(function (id) {
-                var el = document.getElementById(id);
-                if (el && el.style.display !== "none") {
-                    el.style.display = "none";
-                }
-            });
+    // Expand/collapse a section and tell screen readers whether it's open.
+    function toggleSection(button, id) {
+        var el = document.getElementById(id);
+        var open = el.style.display === "none";
+        el.style.display = open ? "block" : "none";
+        button.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+
+    // Modals: move focus into a dialog when it opens, return it to where it was when
+    // it closes, and let Escape close whichever one is open.
+    (function () {
+        var lastFocus = null;
+        function isOpen(m) { return m.style.display !== "none"; }
+        function focusFirst(m) {
+            var target = m.querySelector("button, [href], input:not([type=hidden]), select, textarea");
+            if (target) target.focus();
         }
-    });
+        document.querySelectorAll("[data-modal]").forEach(function (m) {
+            var wasOpen = isOpen(m);
+            if (wasOpen) focusFirst(m);  // e.g. the message popup shown on page load
+            new MutationObserver(function () {
+                var nowOpen = isOpen(m);
+                if (nowOpen && !wasOpen) { lastFocus = document.activeElement; focusFirst(m); }
+                if (!nowOpen && wasOpen && lastFocus) { lastFocus.focus(); lastFocus = null; }
+                wasOpen = nowOpen;
+            }).observe(m, { attributes: true, attributeFilter: ["style"] });
+        });
+        document.addEventListener("keydown", function (e) {
+            if (e.key !== "Escape") return;
+            document.querySelectorAll("[data-modal]").forEach(function (m) {
+                if (isOpen(m)) m.style.display = "none";
+            });
+        });
+    })();
 </script>
 
-<div id="logoutConfirmModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); align-items:center; justify-content:center; z-index:150;">
-    <div style="background:var(--card); border:1px solid var(--line); border-radius:14px; padding:28px; max-width:360px; width:100%; text-align:center;">
-        <h3 style="margin-top:0; font-family:var(--serif); font-size:18px;">Log out?</h3>
+<div id="logoutConfirmModal" data-modal style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.4); align-items:center; justify-content:center; z-index:150;">
+    <div role="dialog" aria-modal="true" aria-labelledby="logoutConfirmModalTitle" style="background:var(--card); border:1px solid var(--line); border-radius:14px; padding:28px; max-width:360px; width:100%; text-align:center;">
+        <h3 id="logoutConfirmModalTitle" style="margin-top:0; font-family:var(--serif); font-size:18px;">Log out?</h3>
         <p style="color:var(--ink-muted); font-size:14px; margin-bottom:22px;">Are you sure you want to log out of EduHelp?</p>
         <div style="display:flex; gap:10px; justify-content:center;">
-            <a href="/logout" style="background:var(--red); color:white; text-decoration:none; padding:10px 20px; border-radius:8px; font-weight:600; font-size:14px;">Yes, Log Out</a>
+            <form method="POST" action="/logout" style="margin:0;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" style="background:var(--red); color:white; border:none; padding:10px 20px; border-radius:8px; font-weight:600; font-size:14px; cursor:pointer;">Yes, Log Out</button>
+            </form>
             <button type="button" onclick="document.getElementById('logoutConfirmModal').style.display='none'" style="background:none; color:var(--ink); border:1px solid var(--line); padding:10px 20px; border-radius:8px; font-weight:600; cursor:pointer;">Cancel</button>
         </div>
     </div>
